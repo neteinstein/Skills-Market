@@ -2,7 +2,7 @@
 // Discovers open-source AI agent skill repositories across GitHub and writes data/skills.json.
 // Works unauthenticated (slow, search-only) or with GITHUB_TOKEN (adds code search for SKILL.md files).
 import { readFile, writeFile } from "node:fs/promises";
-import { categorize, classifyTargets } from "./classify.mjs";
+import { categorize, classifyTargets, looksLikeSkill } from "./classify.mjs";
 
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
 const PER_QUERY_PAGES = Number(process.env.PAGES || 10); // 100 repos per page; GitHub caps a query at 1000 results
@@ -38,7 +38,6 @@ const AWESOME_LISTS = [
   "travisvn/awesome-claude-skills",
   "ComposioHQ/awesome-claude-skills",
   "VoltAgent/awesome-agent-skills",
-  "hesreallyhim/awesome-claude-code",
   "BehiSecc/awesome-claude-skills",
   "skillmatic-ai/awesome-agent-skills",
   "heilcheng/awesome-agent-skills",
@@ -90,6 +89,7 @@ async function main() {
   const found = new Map();
   const add = (r, src) => {
     if (r.fork || r.archived || r.private) return;
+    if (!src.startsWith("topic:") && src !== "manual" && !looksLikeSkill(r)) return;
     if (!found.has(r.full_name)) found.set(r.full_name, slim(r, src));
   };
 

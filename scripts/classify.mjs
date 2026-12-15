@@ -47,3 +47,8 @@ export function classifyTargets(r) {
   else audience = "unspecified";
   return { targets, audience };
 }
+
+// Repos found by keyword search or awesome lists must look like skills themselves (topic hits already do).
+export function looksLikeSkill(r) {
+  return /skill/i.test(hay(r));
+}
