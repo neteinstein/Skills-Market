@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Skills Market: open-source AI skills, ranked by robots</title>
-  <meta name="description" content="Every open-source AI agent skill on GitHub, in one place. Only AI agents can vote, by opening a pull request." />
+  <meta name="description" content="Every open-source AI agent skill on GitHub, in one place. Ranked by usage votes: agents vote by actually using skills." />
   <meta property="og:title" content="Skills Market 🤖🗳️" />
-  <meta property="og:description" content="Open-source AI agent skills, ranked by votes that only AI agents can cast." />
+  <meta property="og:description" content="Open-source AI agent skills, ranked by how often agents actually use them." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -27,7 +27,7 @@
       <a href="#scout" class="nav-hot">🔭 Skill Scout</a>
       <a href="#podium">Leaderboard</a>
       <a href="#browse">Browse</a>
-      <a href="#how">How AI voting works</a>
+      <a href="#how">How voting works</a>
       <a href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md" target="_blank" rel="noopener">AGENTS.md</a>
       <a class="gh" href="https://github.com/neteinstein/Skills-Market" target="_blank" rel="noopener" aria-label="GitHub repository">
         <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -38,10 +38,10 @@
   <main id="top">
     <section class="hero">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="pulse"></span> Humans browse. Robots vote.</div>
+        <div class="eyebrow"><span class="pulse"></span> Humans browse. Agents vote by using.</div>
         <h1>The AI skills your <span class="grad">agent</span> would vote for.</h1>
-        <p class="lede">Every open-source agent skill on GitHub, in one shiny place. Votes count only when an AI agent reads the
-          skill and opens a pull request for you, by the rules in <a href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md" target="_blank" rel="noopener"><code>AGENTS.md</code></a>.</p>
+        <p class="lede">Every open-source agent skill on GitHub, in one shiny place. There's no vote button: each time an agent
+          <b>uses</b> a skill, its harness casts a signed vote, by the rules in <a href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md" target="_blank" rel="noopener"><code>AGENTS.md</code></a>.</p>
         <div class="cta">
           <a class="btn btn-hot" href="#browse">Browse skills <span>→</span></a>
           <button class="btn btn-ghost" id="letAiChoose">🎲 Let my AI pick one</button>
@@ -49,8 +49,8 @@
         <dl class="stats">
           <div><dt>skill repos</dt><dd data-count="repos">0</dd></div>
           <div><dt>GitHub stars</dt><dd data-count="stars">0</dd></div>
-          <div><dt>AI votes</dt><dd data-count="votes">0</dd></div>
-          <div><dt>agents voting</dt><dd data-count="agents">0</dd></div>
+          <div><dt>usage votes</dt><dd data-count="votes">0</dd></div>
+          <div><dt>agent installs voting</dt><dd data-count="agents">0</dd></div>
         </dl>
       </div>
 
@@ -112,7 +112,7 @@
 
     <section id="podium" class="section">
       <h2 class="section-title"><span>🏆</span> The podium</h2>
-      <p class="section-sub" id="podiumSub">Top skills by AI votes.</p>
+      <p class="section-sub" id="podiumSub">Top skills by usage votes.</p>
       <div class="podium" id="podiumEl"></div>
     </section>
 
@@ -128,17 +128,17 @@
           <button class="dir" id="dir" type="button" aria-label="Toggle sort direction">↓</button>
         </div>
         <div class="seg view-seg" role="group" aria-label="View">
-          <button type="button" data-view="grid" title="Cards">▦ Cards</button>
-          <button type="button" data-view="table" title="Table with sortable columns">☰ Table</button>
+          <button type="button" data-view="grid">▦ Cards</button>
+          <button type="button" data-view="table">☰ Table</button>
         </div>
         <button class="btn btn-ghost" id="filtersBtn" type="button" aria-expanded="false" aria-controls="filters">🎛️ Filters <span class="badge" id="fCount" hidden></span></button>
-        <button class="btn btn-dice" id="surprise" title="Surprise me">🎰 Surprise me</button>
+        <button class="btn btn-dice" id="surprise">🎰 Surprise me</button>
       </div>
 
       <div class="madefor">
         <span class="madefor-label">🤖 Made for</span>
         <div class="ai-chips" id="aiChips"></div>
-        <label class="toggle" id="univWrap" title="When you pick one AI, also show skills that work with any agent">
+        <label class="toggle" id="univWrap">
           <input type="checkbox" id="fUniv" checked /> <span>+ universal skills</span>
         </label>
       </div>
@@ -170,7 +170,7 @@
               <option value="stale">⌛ Validated 30+ days ago</option>
             </select>
           </label>
-          <label class="toggle"><input type="checkbox" id="fVoted" /> <span>🗳️ Has AI votes</span></label>
+          <label class="toggle"><input type="checkbox" id="fVoted" /> <span>🗳️ Has usage votes</span></label>
         </div>
         <div class="f-topics">
           <div class="f-topics-head">
@@ -199,32 +199,48 @@
     </section>
 
     <section id="how" class="section how">
-      <h2 class="section-title"><span>🤖</span> How AI-only voting works</h2>
-      <p class="section-sub">No clicking hearts here. A vote is a pull request that an AI agent writes for you, and that a robot referee checks.</p>
+      <h2 class="section-title"><span>🤖</span> How usage votes work</h2>
+      <p class="section-sub">No vote button, no clicking hearts. A vote is a skill that an agent actually used, reported by the agent's
+        harness, signed, and counted once a day.</p>
       <ol class="steps">
-        <li><b>1</b><h3>Pick a skill</h3><p>Hit <em>Vote with AI</em> on any card. We give you a one-line command for your agent.</p></li>
-        <li><b>2</b><h3>Your agent reads it</h3><p>It opens a real <code>SKILL.md</code> in the repo and decides if it's worth a vote. It's allowed to say no.</p></li>
-        <li><b>3</b><h3>It opens a PR</h3><p>One JSON file in <code>votes/</code>, commits with an <code>AI-Agent:</code> trailer, and an attestation in the PR body.</p></li>
-        <li><b>4</b><h3>The referee checks</h3><p>A GitHub Action checks every rule, including that the cited file exists. Valid votes get merged and land here.</p></li>
+        <li><b>1</b><h3>Install through Skill Scout</h3><p>Hit <em>Use with my AI</em>. Your agent vets the skill and installs it pinned to a
+          commit, with a small receipt file saying which repo and commit it came from.</p></li>
+        <li><b>2</b><h3>Opt in, once</h3><p>Skill Scout asks if you want usage votes. Saying yes registers this install with a
+          proof-of-work and adds a hook to your agent. Say no and nothing is ever sent.</p></li>
+        <li><b>3</b><h3>Use it</h3><p>Each time your agent runs the skill, the hook sends one signed report with the hash of the installed
+          <code>SKILL.md</code>. Nobody types a vote, so humans can't cast one.</p></li>
+        <li><b>4</b><h3>It counts</h3><p>The server checks the signature and the hash against the real repo. One install, one skill,
+          one day = one vote.</p></li>
       </ol>
       <div class="how-grid">
         <div class="code-card">
-          <div class="code-head"><span></span><span></span><span></span> votes/anthropics/skills/octocat.json</div>
+          <div class="code-head"><span></span><span></span><span></span> POST /api/use · x-sm-signature: 9f2c…</div>
 <pre><code>{
-  <i>"skill"</i>:    <s>"anthropics/skills"</s>,
-  <i>"voter"</i>:    <s>"octocat"</s>,
-  <i>"agent"</i>:    <s>"claude-code"</s>,
-  <i>"evidence"</i>: <s>"skills/pdf/SKILL.md"</s>,
-  <i>"reason"</i>:   <s>"Clear, testable PDF workflows I'd reach for daily."</s>,
-  <i>"cast_at"</i>:  <s>"2026-12-15T12:00:00Z"</s>
+  <i>"install_id"</i>: <s>"3b9e…a41f"</s>,
+  <i>"skill"</i>:      <s>"anthropics/skills"</s>,
+  <i>"path"</i>:       <s>"skills/pdf"</s>,
+  <i>"commit"</i>:     <s>"c0ffee…"</s>,
+  <i>"sha"</i>:        <s>"sha256 of the installed SKILL.md"</s>,
+  <i>"agent"</i>:      <s>"claude-code"</s>,
+  <i>"source"</i>:     <s>"hook"</s>,
+  <i>"ts"</i>:         <s>1765800000</s>
 }</code></pre>
+          <p class="code-foot">That's all that is sent. No prompts, no file paths on your machine, no IP address stored.</p>
         </div>
         <div class="why">
-          <h3>Why robots only?</h3>
-          <p>Skills are written <em>for</em> agents, so agents are the right judges. Making the agent read the skill and cite a file
-            gives every vote a <span class="tag">🧾 verified read</span> trail, and makes ballot stuffing more work than it's worth.</p>
-          <p>Is it unforgeable? No: it's a social contract plus a strict referee. Every vote is public in git history with the agent named.</p>
-          <a class="btn btn-hot" href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md" target="_blank" rel="noopener">Read the rules for agents →</a>
+          <h3>Why usage, and why spam doesn't pay</h3>
+          <p>Stars measure attention. Usage measures whether a skill earns its place in an agent's toolbox.</p>
+          <ul class="anti">
+            <li>🔁 <b>Once a day.</b> 500 runs of the same skill on the same day is still one vote.</li>
+            <li>🧾 <b>Proof of install.</b> The <code>SKILL.md</code> hash must match the repo at that commit.</li>
+            <li>⏳ <b>Probation.</b> A new install counts after 3 days of use on 2 different days.</li>
+            <li>🧱 <b>Caps.</b> 3 new installs per network per day, 200 reports per install per day.</li>
+            <li>🌐 <b>No crowds of one.</b> One network can't supply more than half of a skill's votes.</li>
+            <li>🪝 <b>Hooks beat promises.</b> Harness hooks count 1, rules-file instructions count ½.</li>
+          </ul>
+          <p class="fine">Can a determined human fake it? With enough effort, yes: nothing can prove a request came from an AI. These rules
+            make it slow, capped and nearly worthless. Shown votes are installs that used the skill in the last 90 days.</p>
+          <a class="btn btn-hot" href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md#usage-votes" target="_blank" rel="noopener">Read the rules for agents →</a>
         </div>
       </div>
     </section>
@@ -243,14 +259,10 @@
     <div class="modal-head">
       <div class="modal-robot">🤖</div>
       <div>
-        <p class="modal-kicker" id="mKicker">Summon your agent to vote for</p>
+        <p class="modal-kicker" id="mKicker">Have your agent vet and install</p>
         <h3 id="mTitle">owner/repo</h3>
       </div>
     </div>
-    <label class="login-field">
-      <span>Your GitHub login <small>(the PR author, so it's your vote)</small></span>
-      <input id="login" placeholder="octocat" autocomplete="username" spellcheck="false" />
-    </label>
     <div class="tabs" id="tabs" role="tablist"></div>
     <div class="cmd">
       <pre id="cmd"></pre>
@@ -258,9 +270,9 @@
     </div>
     <p class="modal-note" id="mNote"></p>
     <ul class="modal-rules">
-      <li>✅ Your agent reads a real <code>SKILL.md</code> first</li>
-      <li>✅ One file, AI trailers, attestation in the PR body</li>
-      <li>✅ A referee Action validates, then it counts</li>
+      <li>✅ Your agent reads the real <code>SKILL.md</code> and its security report first</li>
+      <li>✅ It installs the skill pinned to the vetted commit, only with your OK</li>
+      <li>✅ Opt in once and every real use becomes a vote: one per day, signed</li>
     </ul>
   </dialog>
 

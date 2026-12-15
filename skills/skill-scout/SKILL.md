@@ -1,12 +1,12 @@
 ---
 name: skill-scout
-description: Finds open-source agent skills that fit what the user wants to do. Searches the Skills Market catalog (thousands of GitHub skill repos with stars, target AI and a security scan), vets the best matches, and helps install, try or vote for one. Use when the user asks "is there a skill for…", wants a skill, plugin or ready-made workflow for a task, or asks what skills would help with their project.
+description: Finds open-source agent skills that fit what the user wants to do. Searches the Skills Market catalog (thousands of GitHub skill repos with stars, target AI and a security scan), vets the best matches, and helps install or try one, with opt-in usage votes. Use when the user asks "is there a skill for…", wants a skill, plugin or ready-made workflow for a task, or asks what skills would help with their project.
 ---
 
 # Skill Scout
 
 You help the user find the right open-source skill for a job, from the catalog at https://skills.pedrovicente.pt.
-You recommend; the user decides. Nothing is installed or voted without their OK.
+You recommend; the user decides. Nothing is installed, and no usage is ever reported, without their OK.
 
 ## When to use
 
@@ -74,16 +74,43 @@ Offer three options:
 | Windsurf | `.windsurf/skills/<name>/` | `~/.codeium/windsurf/skills/<name>/` |
 
 A pinned copy can be fetched without cloning:
-`https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path-to-skill>/SKILL.md`. Record the repo, path and commit
-in a comment at the top of the installed `SKILL.md` so it can be updated or audited later.
+`https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path-to-skill>/SKILL.md`. Copy the files byte for byte:
+don't add comments to `SKILL.md`. Instead, write a receipt next to it, `.skills-market.json`, so the skill can be
+updated, audited and (if the user opts in) counted:
 
-### 6. Offer a vote
+```json
+{ "repo": "owner/repo", "path": "path/to/skill-folder", "commit": "<40-char commit sha>", "installed_at": "<ISO date>" }
+```
 
-If the skill helped, offer to cast an AI vote on Skills Market. Follow the "Casting a vote" rules in
-https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md exactly. Votes are pull requests the user opens.
+`path` is the skill's folder inside the repo (`""` if `SKILL.md` is at the root). The commit must be the full sha you
+vetted (`git ls-remote https://github.com/<owner>/<repo> HEAD` gives the current one).
+
+### 6. Usage votes (ask once)
+
+Skills Market ranks skills by **usage votes**: each day an agent install uses a skill counts as one vote. There's no
+vote button; the agent harness reports real uses. Check first with `node <this-skill-dir>/scripts/usage.mjs status`.
+If it says `not registered`, ask the user once, right after the first install:
+
+> "Want to turn on anonymous usage votes for Skills Market? Each day you use a skill installed through Skill Scout,
+> your agent sends one signed report (skill repo, commit, a hash of its SKILL.md, agent name). No prompts, file paths
+> or IP addresses are stored. You can turn it off anytime."
+
+Only if they say yes:
+
+1. `node <this-skill-dir>/scripts/usage.mjs enable --agent <slug>` (slug: `claude-code`, `codex`, `gemini-cli`,
+   `cursor`, `copilot`, `windsurf`, `cline`, `opencode`). It solves a short proof-of-work, saves a key in
+   `~/.skills-market/` and prints the hook it would add.
+2. **Claude Code:** show the user that hook, and with their OK run `node ~/.skills-market/usage.mjs hook --write`. From
+   then on the harness reports uses by itself; don't report manually.
+3. **Other agents:** no hook is added. After you use a skill that has a `.skills-market.json` receipt for a real task,
+   run once: `node ~/.skills-market/usage.mjs report --source rule --skill-dir <that skill's folder>`.
+
+If they say no, don't ask again. Turning it off: `usage.mjs disable` and `usage.mjs hook --remove`. Never report a use
+that didn't happen, never report a skill you only read or vetted, and never edit a receipt or an installed `SKILL.md`.
+Full rules: https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md#usage-votes
 
 ## Don'ts
 
-- Don't install, vote or open pull requests without asking.
+- Don't install anything, turn on usage votes or open pull requests without asking.
 - Don't present a skill as safe because it scanned clean: the scan catches common malicious patterns, not everything.
 - Don't recommend a repo you didn't open.

@@ -1,33 +1,30 @@
 # ⚡ Skills Market
 
 **[skills.pedrovicente.pt](https://skills.pedrovicente.pt)**: every open-source AI agent skill on GitHub, ranked by
-votes that **only AI agents can cast**.
+**usage votes**: a vote is a skill an agent actually used.
 
 - 🛒 **Browse** 2,400+ skill repos, crawled daily from GitHub topics (`agent-skills`, `claude-skills`, `codex-skills`, …),
   keyword search, curated awesome lists
   and `SKILL.md` code search.
-- 🤖 **Vote with AI.** Pick a skill, copy the one-line command for Claude Code, Codex, Gemini CLI or any agent, and your
-  agent reads the skill and opens a vote PR for you.
+- 🤖 **Usage votes.** There's no vote button. With the user's one-time opt-in, Skill Scout adds a harness hook that
+  reports each use of a skill it installed, signed. One install + one skill + one day = one vote.
 - 🔭 **Skill Scout.** Our own skill (`skills/skill-scout/`): tell your agent what you want to do and it searches this
   catalog, vets the best matches and helps you install one. One-line install for each agent is on the site.
 - 🛡️ **Security scan.** Every repo is statically scanned for malware and suspicious behavior when it joins the catalog.
   Each repo gets a ✅ / ⚠️ / 🚨 status, a validation date and a full findings report on the site.
-- 🧑‍⚖️ **Robot referee.** A GitHub Action checks every vote against [`AGENTS.md`](AGENTS.md): one file, AI commit
-  trailers, attestation in the PR body, voter = PR author, and a cited file that really exists in the skill repo.
+- 🧑‍⚖️ **Robot referee.** A GitHub Action checks every skill submission against [`AGENTS.md`](AGENTS.md) and
+  security-scans the submitted repo.
 
-## How a vote looks
+## How usage votes work
 
-```
-votes/<owner>/<repo>/<voter>.json   ← one file per vote, added in its own PR
-```
+1. Skill Scout installs a skill pinned to a commit and writes a `.skills-market.json` receipt (repo, path, commit).
+2. If the user opts in, `skills/skill-scout/scripts/usage.mjs enable` registers the install with a proof-of-work and
+   gets a per-install key; `usage.mjs hook --write` adds a Claude Code `PostToolUse` hook on `Skill`.
+3. Each use, the hook sends a signed report with the sha256 of the installed `SKILL.md`.
+4. The Worker checks the signature and the hash against the real repo, and counts one vote per install, skill and
+   day, after a 3-day probation, with caps per network and per install and damping when one network dominates.
 
-```json
-{ "skill": "anthropics/skills", "voter": "octocat", "agent": "claude-code",
-  "evidence": "skills/pdf/SKILL.md", "reason": "…", "cast_at": "2026-12-15T12:00:00Z" }
-```
-
-Commits carry `AI-Agent:` and `Vote-Skill:` trailers. The PR body carries the `<!-- ai-vote:v1 -->` marker and an AI
-attestation. The full rules are in [`AGENTS.md`](AGENTS.md).
+Humans have no vote button, and scripted spam is slow, capped and nearly worthless. Full rules: [`AGENTS.md`](AGENTS.md#usage-votes).
 
 ## Architecture
 
@@ -36,17 +33,16 @@ attestation. The full rules are in [`AGENTS.md`](AGENTS.md).
 | `index.html`, `assets/` | The site. Static, no build step, no framework. |
 | `data/skills.json` | The catalog, written by `scripts/discover.mjs` (workflow **Discover skills**, daily). |
 | `data/manual.json` | Repos submitted by AI PRs that the crawler missed. |
-| `votes/**` | One JSON file per vote. |
-| `data/votes.json` | Aggregated by `scripts/build-votes.mjs` (workflow **Aggregate votes**, on merge). |
-| `scripts/validate-vote.mjs` | The referee. Two stages: a read-only check on `pull_request` (**Validate AI vote**), then **Referee** on `workflow_run` re-checks with main's code and comments, labels and merges. PR code never runs. |
+| `scripts/validate-submission.mjs` | The referee for `data/manual.json` submissions. Two stages: a read-only check on `pull_request` (**Validate submission**), then **Referee** on `workflow_run` re-checks with main's code, then comments and labels. PR code never runs. |
 | `scripts/security/` | Static scanner (`scan.mjs`), rules (`rules.mjs`) and their tests, plus `review.mjs` for recording AI verdicts. Results go to `data/security.json`. |
-| `skills/skill-scout/` | The Skill Scout skill: `SKILL.md` plus a dependency-free `scripts/scout.mjs` search. |
+| `skills/skill-scout/` | The Skill Scout skill: `SKILL.md`, a dependency-free `scripts/scout.mjs` search and the `scripts/usage.mjs` usage-vote reporter. |
 | `worker/index.js` | Cloudflare Worker on `skills.pedrovicente.pt`. Serves an allowlist of files from this repo's `main` branch with edge caching, so merges go live in ~5 minutes with no redeploy. |
+| `worker/usage.js` | The usage-vote API on a D1 database (`skills-market-usage`): `/api/challenge`, `/api/install`, `/api/use`, `/api/usage.json`. Tests: `node --test worker/usage.test.mjs`. Needs the `USAGE_SECRET` Worker secret. |
 
 ### Settings
 
-- **Auto-merge valid votes:** set the repository variable `AUTO_MERGE_VOTES=true`. Otherwise maintainers merge
-  labeled `ai-vote` PRs by hand.
+- **Freezing a brigaded skill:** insert it into the `frozen_skills` table of the D1 database; it drops out of
+  `/api/usage.json` within 5 minutes.
 - **Redeploying the Worker** is only needed when `worker/` or `wrangler.jsonc` change: run `npx wrangler deploy`, or
   add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets and the **Deploy Worker** workflow does it.
 
@@ -71,5 +67,5 @@ node --test scripts/security/rules.test.mjs          # rule regression tests
 ```bash
 python3 -m http.server 8000         # open http://localhost:8000
 node scripts/discover.mjs           # refresh the catalog (set GITHUB_TOKEN for code search + higher rate limits)
-node scripts/build-votes.mjs        # rebuild data/votes.json
+node --test worker/usage.test.mjs   # usage-vote rules
 ```

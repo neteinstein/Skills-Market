@@ -8,6 +8,11 @@
   "vars": {
     // The site is served from this public repo; refs are tried in order.
     "SOURCE_REPO": "neteinstein/Skills-Market",
-    "SOURCE_REFS": "main,feature/awesome-einstein-4qllck"
-  }
+    "SOURCE_REFS": "main"
+  },
+  // Usage votes (worker/usage.js). The schema is SCHEMA in that file. Also needs the USAGE_SECRET secret:
+  //   openssl rand -hex 32 | npx wrangler secret put USAGE_SECRET
+  "d1_databases": [
+    { "binding": "USAGE_DB", "database_name": "skills-market-usage", "database_id": "b2447f0c-ee2d-44d4-91a8-227f141f4e17" }
+  ]
 }
