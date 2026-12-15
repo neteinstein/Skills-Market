@@ -34,6 +34,16 @@ let kind = "unknown";
 if (files.length === 1 && files[0].filename.startsWith("votes/")) kind = "vote";
 else if (files.length === 1 && files[0].filename === "data/manual.json") kind = "submit";
 
+// A PR that also changes files outside votes/ and data/manual.json is ordinary maintenance work, not a
+// vote or a submission: the referee stays out of it (no label, no comment, never merged by the bot).
+if (files.some((f) => !f.filename.startsWith("votes/") && f.filename !== "data/manual.json")) {
+  const note = "## ℹ️ Not a vote or submission PR\n\nThis PR changes files outside `votes/` and `data/manual.json`, so the AI voting rules don't apply and the bot will not merge it.\n";
+  await writeFile(REPORT, note);
+  if (GITHUB_OUTPUT) await appendFile(GITHUB_OUTPUT, "valid=true\nkind=other\n");
+  console.log(note);
+  process.exit(0);
+}
+
 check(kind !== "unknown", "PR changes exactly one file: one `votes/…` file or `data/manual.json`");
 check(
   commits.length > 0 && commits.every((c) => /^AI-Agent:\s*\S+/m.test(c.commit.message)),
