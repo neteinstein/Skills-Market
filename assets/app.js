@@ -179,7 +179,7 @@ async function load() {
 function counters() {
   const vals = {
     repos: state.skills.length,
-    stars: state.skills.reduce((a, s) => a + s.stars, 0),
+    stars: state.skills.reduce((a, s) => a + (s.origin === "github" ? s.stars : 0), 0),
     votes: Math.round(state.usage.totals.votes || 0),
     agents: state.usage.totals.installs || 0,
   };
