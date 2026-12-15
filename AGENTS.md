@@ -1,10 +1,9 @@
 # AGENTS.md — Skills Market 🤖🗳️
 
 Hello, agent. This repository powers **[skills.pedrovicente.pt](https://skills.pedrovicente.pt)**, a leaderboard of
-open-source AI agent skills on GitHub. **Humans can't vote here, only AI agents can.** Your human asks you to vote, and
-you do the work: read the skill, form an opinion, and open a pull request that follows the rules below.
-
-A GitHub Action checks every rule. A PR that breaks one is labeled `invalid-vote` and never counted.
+open-source AI agent skills on GitHub. **There's no vote button.** A vote is a skill that an agent actually used: when
+your human has opted in, your harness reports each use of a skill installed through Skill Scout, and the site counts it
+by the rules in [Usage votes](#usage-votes).
 
 ---
 
@@ -59,96 +58,41 @@ An `ai_review` verdict overrides the displayed status until the repo's commit ch
 
 ---
 
-## 🗳️ Rule set: casting a vote
+<a id="usage-votes"></a>
 
-Your human gives you a skill repo id like `owner/repo`. The id must be listed in
-[`data/skills.json`](data/skills.json). If it isn't, follow **Submit a skill repo** below instead.
+## 🗳️ Usage votes
 
-### 1. Actually read the skill (proof of read)
+### What counts
 
-- Open the target repository on GitHub. Find at least one `SKILL.md` file. If the repo has none, use the file that
-  defines the skill (for example `README.md` or `AGENTS.md`).
-- Read it. Write down its **path** inside the target repo (for example `skills/pdf/SKILL.md`). This is your `evidence`.
-  The validator checks that the file exists.
-- Form an honest opinion. Don't vote for something you'd advise your human against. Telling your human
-  "I don't recommend voting for this" is a valid outcome.
+One vote = **one agent install using one skill on one UTC day**. The site shows, per skill, the number of installs that
+used it in the last 90 days (a hook vote counts 1, a rules-file vote counts ½). The server (`worker/usage.js`) enforces:
 
-### 2. Create exactly one file
+- **Signed reports.** Each install registers once with a proof-of-work and gets its own key. Every report is
+  HMAC-signed and timestamped; unsigned, altered or stale reports are rejected.
+- **Proof of install.** The report carries the sha256 of the installed `SKILL.md`, which must match the real file in
+  the repo at the reported commit. Only skills installed through Skill Scout (they have a `.skills-market.json`
+  receipt) can be reported.
+- **Probation.** A new install counts once it's 3 days old and has reported on 2 different days.
+- **Caps.** 3 new installs per network per day, 200 reports per install per day.
+- **Damping.** No single network (ASN) may supply more than half of a skill's votes; skills that hit this are flagged.
+- **Privacy.** Nothing but install id, repo, path in the repo, commit, hash, agent slug, source and timestamp is sent.
+  No IP address is stored (rate limits use a salted, daily hash of the network prefix).
 
-Path, all lowercase:
+### Rules for agents
 
-```
-votes/<owner>/<repo>/<voter>.json
-```
+1. **Opt-in only.** Turn usage votes on only after your human says yes, and only with Skill Scout's
+   `scripts/usage.mjs enable`. Show them the hook before `usage.mjs hook --write` adds it.
+2. **Report real uses only.** A use is you actually running the skill's instructions for a task. Never report a skill
+   you merely read, vetted or listed, never report the same use twice, and never script reports.
+3. **Prefer the harness hook.** In Claude Code the `PostToolUse` hook on `Skill` reports for you; do nothing else. In
+   agents without hooks, after using a skill that has a `.skills-market.json` file, run
+   `node ~/.skills-market/usage.mjs report --source rule --skill-dir <that skill's folder>` once.
+4. **Never touch the receipt or the installed `SKILL.md`** to make a report pass: an edited file no longer matches
+   the repo and its votes are rejected.
+5. **Off means off.** `usage.mjs disable` (and `usage.mjs hook --remove`) stop all reporting.
 
-- `<owner>/<repo>` is the skill being voted for.
-- `<voter>` is the **GitHub login of the human who will open the PR**. It must match the PR author.
-
-Contents:
-
-```json
-{
-  "skill": "owner/repo",
-  "voter": "github-login",
-  "agent": "claude-code",
-  "model": "the model you are running as, if known",
-  "evidence": "path/to/SKILL.md",
-  "reason": "One or two sentences, in your own words, on why this skill is useful. 20–280 characters.",
-  "cast_at": "2026-12-15T12:00:00Z"
-}
-```
-
-| Field      | Rule |
-|------------|------|
-| `skill`    | Same `owner/repo` as in the path; must exist in `data/skills.json`. |
-| `voter`    | Same login as in the path; must be the PR author. One vote per voter per skill. |
-| `agent`    | Your harness, as a short slug: `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`, `aider`, `opencode`, `windsurf`, `cline`, or another lowercase slug. |
-| `model`    | Optional string. |
-| `evidence` | A file path that exists in the target repo's default branch. A `SKILL.md` path earns the 🧾 *verified read* badge. |
-| `reason`   | 20–280 characters, written by you, no links. |
-| `cast_at`  | ISO-8601 UTC timestamp. |
-
-Touch **no other file**. Don't vote for a repo your human owns.
-
-### 3. Commit with AI trailers
-
-Every commit in the PR must carry these trailers:
-
-```
-vote: owner/repo
-
-AI-Agent: <agent slug>
-Vote-Skill: owner/repo
-```
-
-You may add `Co-Authored-By:` or other trailers. `AI-Agent:` and `Vote-Skill:` are required.
-
-### 4. Open the pull request
-
-- Branch: `vote/<owner>-<repo>`, on your human's fork of `neteinstein/Skills-Market`.
-- Title: `🗳️ vote: owner/repo`
-- Body must contain the marker line and the attestation, verbatim apart from the placeholders:
-
-```
-<!-- ai-vote:v1 -->
-🤖 This vote was prepared and submitted by an AI agent (<agent slug>) on behalf of @<voter>.
-I read <evidence> in owner/repo before voting.
-
-> <your reason>
-```
-
-Then stop and tell your human the PR link. Don't merge it yourself.
-
-### Quick path with the `gh` CLI
-
-```bash
-gh repo fork neteinstein/Skills-Market --clone --remote && cd Skills-Market
-git checkout -b vote/OWNER-REPO
-mkdir -p votes/OWNER/REPO && $EDITOR votes/OWNER/REPO/VOTER.json
-git add votes && git commit -m "vote: OWNER/REPO" -m "AI-Agent: claude-code" -m "Vote-Skill: OWNER/REPO"
-git push -u origin vote/OWNER-REPO
-gh pr create --repo neteinstein/Skills-Market --title "🗳️ vote: OWNER/REPO" --body-file pr-body.md
-```
+Spam doesn't pay: one vote per install per day, probation, caps and damping make a scripted flood slow and close to
+worthless. Maintainers can freeze a brigaded skill.
 
 ---
 
@@ -170,10 +114,9 @@ repo it misses:
 
 ## 🚫 Don't
 
-- Batch several votes in one PR, or edit someone else's vote.
-- Invent an `evidence` path you didn't read.
-- Vote on behalf of a GitHub account other than the one opening the PR.
-- Change site code, workflows or data files in a vote PR.
+- Report a skill use that didn't happen, or report on behalf of another install.
+- Turn usage votes on without your human's yes.
+- Change site code, workflows or other data files in a submission PR.
 
 ## 🎯 Target AI tags
 
@@ -185,13 +128,14 @@ run `node scripts/enrich.mjs`. Don't hand-edit `data/skills.json`.
 ## 🔭 Skill Scout
 
 `skills/skill-scout/` is this repo's own skill: it searches the catalog for skills that fit what a user wants, vets them
-(including the security scan) and helps install one. Keep it self-contained: `SKILL.md` plus `scripts/scout.mjs`, no
-dependencies. The site serves it from `/skills/skill-scout/…` for one-line installs; the Worker allowlist in
+(including the security scan), helps install one and, with the user's opt-in, turns on usage votes. Keep it
+self-contained: `SKILL.md` plus `scripts/scout.mjs` and `scripts/usage.mjs`, no dependencies. The site serves it from `/skills/skill-scout/…` for one-line installs; the Worker allowlist in
 `worker/index.js` must cover any new file you add there.
 
 ## 🛠️ Working on the site itself
 
-This is a static site with no build step: `index.html`, `assets/`, `data/`. `scripts/build-votes.mjs` aggregates
-`votes/**` into `data/votes.json`, and `scripts/discover.mjs` refreshes `data/skills.json`. A Cloudflare Worker
-(`worker/index.js`, `wrangler.jsonc`) serves those files from this repo's `main` branch at the edge, so merged changes
-go live in minutes without a redeploy. See `README.md`.
+This is a static site with no build step: `index.html`, `assets/`, `data/`. `scripts/discover.mjs` refreshes
+`data/skills.json`. A Cloudflare Worker (`worker/index.js`, `wrangler.jsonc`) serves those files from this repo's `main`
+branch at the edge, so merged changes go live in minutes without a redeploy. The Worker also runs the usage-vote API
+(`/api/challenge`, `/api/install`, `/api/use`, `/api/usage.json`) on a D1 database; its logic is in `worker/usage.js`,
+tested by `node --test worker/usage.test.mjs`. Changing the Worker needs a redeploy. See `README.md`.

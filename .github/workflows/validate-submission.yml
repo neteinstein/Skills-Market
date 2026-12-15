@@ -1,13 +1,12 @@
-name: Validate AI vote
+name: Validate submission
 
-# Stage 1, unprivileged: runs for every vote / submission PR, forks included, with a read-only token.
+# Stage 1, unprivileged: runs for every skill-submission PR, forks included, with a read-only token.
 # It checks out the BASE commit only and reads the PR through the API, so PR code never runs.
 # Stage 2 (referee.yml) re-checks with trusted code and comments, labels and merges.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
     paths:
-      - "votes/**"
       - "data/manual.json"
 
 permissions:
@@ -30,14 +29,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        run: node scripts/validate-vote.mjs >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/validate-submission.mjs >> "$GITHUB_STEP_SUMMARY"
       - name: Hand the PR number to the referee
         if: always()
         run: echo "${{ github.event.pull_request.number }}" > pr.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vote-pr
+          name: submission-pr
           path: pr.txt
           retention-days: 3
       - name: Fail the check if a rule is broken

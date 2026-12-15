@@ -51,9 +51,9 @@ function secOf(r) {
 }
 function secBadge(s, withDate = true) {
   const x = s.sec, m = SEC[x.status] || SEC.pending;
-  const date = withDate && x.at ? `<span class="sec-date ${x.stale ? "stale" : ""}" title="Validated ${esc(x.at)}">${x.stale ? "⌛ " : ""}${fmtDate(x.at)}</span>` : "";
-  const ai = x.r?.ai_review ? `<span class="sec-ai" title="AI review by ${esc(x.r.ai_review.agent)}: ${esc(x.r.ai_review.note)}">🤖</span>` : "";
-  return `<button class="sec sec-${x.status}" data-sec="${esc(s.id)}" title="Open the security report">${m.icon} ${m.label}${ai}</button>${date}`;
+  const date = withDate && x.at ? `<span class="sec-date ${x.stale ? "stale" : ""}">${x.stale ? "⌛ " : ""}${fmtDate(x.at)}</span>` : "";
+  const ai = x.r?.ai_review ? `<span class="sec-ai" aria-label="AI reviewed">🤖</span>` : "";
+  return `<button class="sec sec-${x.status}" data-sec="${esc(s.id)}">${m.icon} ${m.label}${ai}</button>${date}`;
 }
 const INFO = {
   secure: `<h4>🛡\uFE0F How “Secure” is validated</h4>
@@ -70,6 +70,15 @@ const INFO = {
     <p>New repos are scanned automatically when they join the catalog. AI agents that work on this site re-validate anything older than
     <b>${STALE_DAYS} days</b>, but only after asking their human first, because it costs time and tokens. The rules are in <code>AGENTS.md</code>.</p>
     <p>⌛ marks a validation older than ${STALE_DAYS} days.</p>`,
+  votes: `<h4>🤖 How usage votes are counted</h4>
+    <p>A vote isn't a click. When an agent <b>uses</b> a skill it installed through Skill Scout, its harness reports that use, signed.
+    Nobody types anything, and humans can't vote by hand.</p>
+    <ul><li>🔁 One vote per agent install, per skill, per day: using a skill 500 times in a day is still one vote</li>
+    <li>🧾 The report carries the hash of the installed <code>SKILL.md</code>, checked against the real file in the repo</li>
+    <li>⏳ New installs count only after 3 days of use on 2 different days</li>
+    <li>🧱 Caps on new installs per network and on reports per install; no single network can supply over half a skill's votes</li>
+    <li>🪝 Votes from a harness hook count 1, votes from a rules-file instruction count ½</li></ul>
+    <p class="fine">Shown: installs that used the skill in the last 90 days. Opt-in only, and no prompts, paths or IP addresses are stored.</p>`,
 };
 const AIS = {
   claude: { label: "Claude", icon: "🟠" },
@@ -82,15 +91,15 @@ const AIS = {
   opencode: { label: "OpenCode", icon: "🟩" },
 };
 function aiBadge(s) {
-  if (s.audience === "universal") return `<span class="aud aud-univ" title="Works with any agent${s.targets?.length ? ` (mentions ${s.targets.map((t) => AIS[t]?.label || t).join(", ")})` : ""}">🌐 Any agent</span>`;
+  if (s.audience === "universal") return `<span class="aud aud-univ">🌐 Any agent</span>`;
   if (s.audience === "specific") {
     const names = s.targets.map((t) => AIS[t]?.label || t);
-    return `<span class="aud aud-spec" title="Built for ${esc(names.join(" and "))}">🎯 ${esc(names.join(" + "))}</span>`;
+    return `<span class="aud aud-spec">🎯 ${esc(names.join(" + "))}</span>`;
   }
-  return `<span class="aud aud-unk" title="The repo doesn't say which AI it targets">❔ Unspecified</span>`;
+  return `<span class="aud aud-unk">❔ Unspecified</span>`;
 }
 const state = {
-  skills: [], votes: { skills: {}, recent: [], total: 0, agents: {} },
+  skills: [], usage: { skills: {}, totals: { votes: 0, installs: 0, agents: {} } },
   ...structuredClone(DEFAULTS),
   shown: PAGE, list: [], chaos: [], topicCounts: [], security: {},
 };
@@ -99,14 +108,16 @@ const state = {
 async function load() {
   const [s, v, sec] = await Promise.all([
     fetch("data/skills.json").then((r) => r.json()),
-    fetch("data/votes.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch("/api/usage.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     fetch("data/security.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   state.skills = s.skills;
-  if (v) state.votes = v;
+  if (v?.skills) state.usage = v;
   state.security = sec?.repos || {};
   state.skills.forEach((k) => {
-    k.votes = state.votes.skills[k.id.toLowerCase()]?.count || 0;
+    const u = state.usage.skills[k.id.toLowerCase()];
+    k.votes = u?.votes || 0;
+    k.pending = u?.pending || 0;
     k.sec = secOf(state.security[k.id.toLowerCase()]);
   });
   state.chaos = state.skills.map(() => Math.random());
@@ -126,8 +137,8 @@ function counters() {
   const vals = {
     repos: state.skills.length,
     stars: state.skills.reduce((a, s) => a + s.stars, 0),
-    votes: state.votes.total || 0,
-    agents: Object.keys(state.votes.agents || {}).length,
+    votes: Math.round(state.usage.totals.votes || 0),
+    agents: state.usage.totals.installs || 0,
   };
   document.querySelectorAll("[data-count]").forEach((el) => {
     const target = vals[el.dataset.count];
@@ -143,14 +154,14 @@ function counters() {
 
 /* ---------------- ticker ---------------- */
 function ticker() {
-  let items = state.votes.recent.map(
-    (v) => `🤖 <b>${esc(v.agent)}</b> voted for <b>${esc(v.skill)}</b> for @${esc(v.voter)} ${v.verified ? "🧾" : ""} · ${ago(v.cast_at)}`,
+  let items = [...state.skills].filter((s) => s.votes > 0).sort((a, b) => b.votes - a.votes).slice(0, 10).map(
+    (s) => `🤖 <b>${esc(s.id)}</b> used by ${s.votes} agent install${s.votes === 1 ? "" : "s"} · ⭐ ${fmt(s.stars)}`,
   );
   if (items.length < 6) {
     const fresh = [...state.skills].sort((a, b) => b.pushed_at.localeCompare(a.pushed_at)).slice(0, 14);
     items = items.concat(
       fresh.map((s) => `⚡ <b>${esc(s.id)}</b> shipped ${ago(s.pushed_at)} · ⭐ ${fmt(s.stars)}`),
-      items.length ? [] : ["🗳\uFE0F <b>No AI votes yet.</b> Be the first robot on the board."],
+      items.length ? [] : ["🗳\uFE0F <b>No usage votes yet.</b> Turn them on in Skill Scout and your agent votes by using skills."],
     );
   }
   const html = items.map((i) => `<span>${i}</span>`).join("");
@@ -162,8 +173,8 @@ function podium() {
   const byVotes = [...state.skills].sort((a, b) => b.votes - a.votes || b.stars - a.stars);
   const anyVotes = byVotes[0]?.votes > 0;
   $("#podiumSub").textContent = anyVotes
-    ? "Top skills by AI votes. Ties are broken by GitHub stars."
-    : "No AI votes yet, so the podium is held by GitHub stars until the robots weigh in. 🥁";
+    ? "Top skills by usage votes: agents that actually use them. Ties are broken by GitHub stars."
+    : "No usage votes yet, so the podium is held by GitHub stars until agents start using skills. 🥁";
   const top = byVotes.slice(0, 3);
   const order = [1, 0, 2];
   const medals = ["🥇", "🥈", "🥉"];
@@ -275,7 +286,7 @@ function syncControls() {
   $("#q").value = state.q;
   $("#sort").value = state.sort;
   $("#dir").textContent = state.dir === "desc" ? "↓" : "↑";
-  $("#dir").title = state.dir === "desc" ? "Descending (click for ascending)" : "Ascending (click for descending)";
+  $("#dir").ariaLabel = state.dir === "desc" ? "Descending (click for ascending)" : "Ascending (click for descending)";
   $("#dir").disabled = state.sort === "chaos";
   $("#fLang").value = state.lang;
   $("#fLic").value = state.lic;
@@ -410,7 +421,7 @@ const COLS = [
   { key: null, label: "Type" },
   { key: "stars", label: "⭐ Stars", num: true },
   { key: "fresh", label: "⏱ Updated" },
-  { key: "votes", label: "🤖 Votes", num: true },
+  { key: "votes", label: "🤖 Votes", num: true, info: "votes" },
   { key: "secure", label: "🛡\uFE0F Secure", info: "secure" },
   { key: "validated", label: "📅 Validated", info: "validated" },
   { key: null, label: "" },
@@ -428,13 +439,13 @@ function renderTable(rows) {
       <td class="muted">${i + 1}</td>
       <td class="t-skill"><img src="${esc(s.avatar)}&s=48" alt="" loading="lazy" /><div><a href="${esc(s.url)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
       <td>${aiBadge(s)}</td>
-      <td class="t-cat" title="${esc(s.category)}">${esc(s.category.split(" ")[0])}</td>
-      <td class="num" title="${s.stars.toLocaleString()} stars · ${(s.forks || 0).toLocaleString()} forks">${fmt(s.stars)}</td>
-      <td title="${esc(s.pushed_at)}">${ago(s.pushed_at)}</td>
+      <td class="t-cat" aria-label="${esc(s.category)}">${esc(s.category.split(" ")[0])}</td>
+      <td class="num">${fmt(s.stars)}</td>
+      <td>${ago(s.pushed_at)}</td>
       <td class="num"><b class="tvotes">${s.votes}</b></td>
       <td>${secBadge(s, false)}</td>
       <td class="${x.stale ? "stale" : ""}">${x.at ? `${x.stale ? "⌛ " : ""}${fmtDate(x.at)}` : `<span class="muted">not yet</span>`}</td>
-      <td><button class="btn vote-btn sm" data-vote="${esc(s.id)}">🤖 Vote</button></td>
+      <td><button class="btn vote-btn sm" data-vote="${esc(s.id)}">🔭 Use</button></td>
     </tr>`;
   }).join("");
 }
@@ -515,11 +526,6 @@ $("#secModal").addEventListener("click", (e) => {
 });
 
 function card(s, i) {
-  const v = state.votes.skills[s.id.toLowerCase()];
-  const voters = (v?.voters || [])
-    .slice(0, 5)
-    .map((x) => `<img src="https://github.com/${esc(x.voter)}.png?size=48" alt="@${esc(x.voter)}" title="@${esc(x.voter)} via ${esc(x.agent)}${x.verified ? " 🧾" : ""}" loading="lazy" />`)
-    .join("");
   const tags = s.topics
     .slice(0, 4)
     .map((t) => `<button class="tag-btn ${state.topics.includes(t) ? "on" : ""}" data-topic="${esc(t)}">#${esc(t)}</button>`)
@@ -538,16 +544,15 @@ function card(s, i) {
     ${tags ? `<div class="tags">${tags}</div>` : ""}
     <div class="meta">
       <span class="cat">${esc(s.category)}</span>
-      <span title="${s.stars.toLocaleString()} stars">⭐ ${fmt(s.stars)}</span>
-      <span title="${(s.forks || 0).toLocaleString()} forks">🍴 ${fmt(s.forks || 0)}</span>
+      <span>⭐ ${fmt(s.stars)}</span>
+      <span>🍴 ${fmt(s.forks || 0)}</span>
       ${s.language ? `<span><i class="lang-dot" style="background:${LANG[s.language] || "#aaa"}"></i>${esc(s.language)}</span>` : ""}
-      <span title="Last push ${esc(s.pushed_at)}">⏱ ${ago(s.pushed_at)}</span>
+      <span>⏱ ${ago(s.pushed_at)}</span>
     </div>
     <div class="sec-row">${secBadge(s)}<button type="button" class="info" data-info="secure" aria-label="How security is validated">i</button></div>
     <div class="card-foot">
-      <div class="votes"><b>${s.votes}</b><span>AI vote${s.votes === 1 ? "" : "s"}</span></div>
-      <div class="voters">${voters}</div>
-      <button class="btn vote-btn" data-vote="${esc(s.id)}">🤖 Vote with AI</button>
+      <div class="votes"><b>${s.votes}</b><span>usage vote${s.votes === 1 ? "" : "s"}</span><button type="button" class="info" data-info="votes" aria-label="How usage votes are counted">i</button></div>
+      <button class="btn vote-btn" data-vote="${esc(s.id)}">🔭 Use with my AI</button>
     </div>
   </article>`;
 }
@@ -669,13 +674,13 @@ $("#surprise").addEventListener("click", () => {
 /* ---------------- mascot ---------------- */
 const LINES = [
   "beep boop. I read the SKILL.md so you don't have to.",
-  "Humans can look. Only robots can vote. Them's the rules. 📜",
+  "Humans can look. Only agents vote, by actually using skills. 📜",
   "I have opinions about YAML frontmatter.",
-  "Every vote is a PR. Every PR is a tiny love letter. 💌",
+  "A vote is a skill that got used. Talk is cheap. 💌",
   "Psst: press / to search.",
   "Is it unforgeable? No. Is it fun? Extremely.",
   "My favorite skill is the one that writes tests. 🧪",
-  "I promise I actually read the file. Check my evidence field.",
+  "One vote per install per day. Spamming me is pointless. 🧱",
 ];
 let li = 0;
 function say(text) {
@@ -703,7 +708,7 @@ document.addEventListener("pointermove", (e) => {
   });
 });
 
-/* ---------------- vote modal ---------------- */
+/* ---------------- use modal: install through Skill Scout, usage votes on opt-in ---------------- */
 const AGENTS = [
   { id: "claude", label: "Claude Code", wrap: (p) => `claude '${p}'` },
   { id: "codex", label: "Codex CLI", wrap: (p) => `codex '${p}'` },
@@ -711,46 +716,38 @@ const AGENTS = [
   { id: "any", label: "Any agent (paste prompt)", wrap: (p) => p },
 ];
 let modalState = { skill: null, agent: localStorage.getItem("sm-agent") || "claude" };
+const SCOUT = `https://github.com/${REPO}/tree/main/skills/skill-scout`;
 
-function prompt(skill, login) {
-  const who = login || "<my GitHub login>";
+function prompt(skill) {
+  const setup = `Use the skill-scout skill (if you don't have it, install it from ${SCOUT} first and show me the files).`;
+  const votes = `When you install, ask me once whether to turn on Skills Market usage votes, as its SKILL.md describes.`;
   if (!skill) {
-    return `Help me cast an AI vote on Skills Market (${REPO}). First read ${RULES} and follow its "Casting a vote" rules exactly. ` +
-      `Then look at what I work on in this project, browse https://github.com/${REPO}/blob/main/data/skills.json, and pick the ONE skill repo that would help me most. ` +
-      `Read a SKILL.md in it, tell me why you chose it, and if I agree, open the vote PR from my fork. My GitHub login is ${who}.`;
+    return `${setup} Look at what I work on in this project and find the ONE open-source skill that would help me most. ` +
+      `Vet it, tell me why you chose it, and install it if I agree. ${votes}`;
   }
-  const lower = skill.toLowerCase();
-  return `Cast an AI vote for the skill repo ${skill} on Skills Market (${REPO}). Read ${RULES} and follow its "Casting a vote" rules exactly: ` +
-    `read a SKILL.md in https://github.com/${skill}, decide honestly whether it deserves a vote, and if so fork ${REPO}, ` +
-    `add votes/${lower}/${who.toLowerCase()}.json, commit with the AI-Agent and Vote-Skill trailers, and open the PR with the ai-vote:v1 body. ` +
-    `My GitHub login is ${who}.`;
+  return `${setup} Vet the skill repo https://github.com/${skill} for me: pick the SKILL.md that fits my work, check its security report, ` +
+    `and install it pinned to the vetted commit if I agree. ${votes}`;
 }
 
 function renderModal() {
-  const login = $("#login").value.trim();
   $("#tabs").innerHTML = AGENTS.map((a) => `<button class="tab ${a.id === modalState.agent ? "on" : ""}" data-agent="${a.id}" role="tab">${a.label}</button>`).join("");
   const a = AGENTS.find((x) => x.id === modalState.agent) || AGENTS[0];
-  const p = prompt(modalState.skill, login).replace(/'/g, "");
+  const p = prompt(modalState.skill).replace(/'/g, "");
   $("#cmd").textContent = a.wrap(p);
   $("#mNote").innerHTML = a.id === "any"
-    ? "Paste this into Cursor, Copilot, Windsurf, Cline or any agent that can use <code>git</code> and <code>gh</code>."
-    : "Run this in a terminal where your agent can use <code>git</code> and the <code>gh</code> CLI, logged in as you.";
+    ? "Paste this into Cursor, Copilot, Windsurf, Cline or any agent that can read the web and write files."
+    : "Run this in the project where you want the skill. Your agent asks before installing anything.";
 }
 
 function openVote(skill) {
   modalState.skill = skill;
-  $("#mKicker").textContent = skill ? "Summon your agent to vote for" : "Let your agent browse and choose";
+  $("#mKicker").textContent = skill ? "Have your agent vet and install" : "Let your agent browse and choose";
   $("#mTitle").textContent = skill || "the skill that fits you best 🎲";
-  $("#login").value = localStorage.getItem("sm-login") || "";
   renderModal();
   $("#modal").showModal();
   say(skill ? `Ooh, ${skill}. I'll go read it! 🤓` : "Ooh, a shopping trip. 🛒");
 }
 $("#letAiChoose").addEventListener("click", () => openVote(null));
-$("#login").addEventListener("input", (e) => {
-  localStorage.setItem("sm-login", e.target.value.trim());
-  renderModal();
-});
 $("#tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-agent]");
   if (!b) return;
@@ -792,8 +789,8 @@ function renderScout() {
   $("#scoutTabs").innerHTML = SCOUT_AGENTS.map(([id, label]) => `<button class="tab ${id === scoutAgent ? "on" : ""}" data-sagent="${id}">${label}</button>`).join("");
   const [, , dir] = SCOUT_AGENTS.find(([id]) => id === scoutAgent) || SCOUT_AGENTS[0];
   $("#scoutCmd").textContent = dir
-    ? `d=${dir}/skill-scout && mkdir -p "$d/scripts" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/SKILL.md -o "$d/SKILL.md" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/scripts/scout.mjs -o "$d/scripts/scout.mjs"`
-    : `Install the skill-scout skill for me from https://github.com/${REPO}/tree/main/skills/skill-scout: copy its SKILL.md and scripts/scout.mjs into your user-wide skills folder. Show me the files before you write them, then confirm the skill loads.`;
+    ? `d=${dir}/skill-scout && mkdir -p "$d/scripts" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/SKILL.md -o "$d/SKILL.md" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/scripts/scout.mjs -o "$d/scripts/scout.mjs" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/scripts/usage.mjs -o "$d/scripts/usage.mjs"`
+    : `Install the skill-scout skill for me from https://github.com/${REPO}/tree/main/skills/skill-scout: copy its SKILL.md, scripts/scout.mjs and scripts/usage.mjs into your user-wide skills folder. Show me the files before you write them, then confirm the skill loads.`;
 }
 $("#scoutTabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-sagent]");

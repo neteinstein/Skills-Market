@@ -1,6 +1,9 @@
 // Skills Market edge Worker.
 // Serves the static site straight from the public GitHub repo (raw.githubusercontent.com), cached at the edge.
-// Merged votes and catalog refreshes go live without a redeploy. SOURCE_REFS is tried in order (comma-separated).
+// Merged changes and catalog refreshes go live without a redeploy. SOURCE_REFS is tried in order (comma-separated).
+// /api/* is the usage-vote API (worker/usage.js) on the USAGE_DB D1 database; changing it needs a redeploy.
+import { aggregate, challenge, HttpError, register, report } from "./usage.js";
+
 const TYPES = {
   html: "text/html; charset=utf-8",
   css: "text/css; charset=utf-8",
@@ -14,14 +17,15 @@ const TYPES = {
   txt: "text/plain; charset=utf-8",
 };
 // Only these paths are ever proxied: no path traversal, no serving workflow files or scripts.
-const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|votes|manual|security)\.json|skills\/[\w-]+\/(SKILL\.md|(scripts|references|assets)\/[\w-]+\.[\w]+))$/;
+const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|manual|security)\.json|skills\/[\w-]+\/(SKILL\.md|(scripts|references|assets)\/[\w-]+\.[\w]+))$/;
 
 export default {
   async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) return api(request, env, ctx, url);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
     }
-    const url = new URL(request.url);
     let path = url.pathname === "/" ? "/index.html" : url.pathname;
     if (path.toLowerCase() === "/agents.md" || path === "/rules") path = "/AGENTS.md";
     if (!ALLOW.test(path)) {
@@ -54,3 +58,57 @@ export default {
     return new Response("Not found 🤖", { status: 404 });
   },
 };
+
+// ---- Usage votes API (see worker/usage.js) ----
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
+
+let catalogCache = { at: 0, set: null };
+async function catalog(env) {
+  if (catalogCache.set && Date.now() - catalogCache.at < 3600e3) return catalogCache.set;
+  const ref = (env.SOURCE_REFS || "main").split(",")[0].trim();
+  const res = await fetch(`https://raw.githubusercontent.com/${env.SOURCE_REPO}/refs/heads/${ref}/data/skills.json`, { cf: { cacheTtl: 600, cacheEverything: true } });
+  if (!res.ok) return catalogCache.set || new Set();
+  const { skills } = await res.json();
+  catalogCache = { at: Date.now(), set: new Set(skills.map((s) => s.id.toLowerCase())) };
+  return catalogCache.set;
+}
+
+async function api(request, env, ctx, url) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { headers: { ...JSON_HEADERS, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type, x-sm-signature" } });
+  }
+  if (!env.USAGE_DB || !env.USAGE_SECRET) return json({ error: "usage votes are not configured" }, 503);
+  const uctx = {
+    db: env.USAGE_DB,
+    secret: env.USAGE_SECRET,
+    now: Date.now(),
+    ip: request.headers.get("cf-connecting-ip") || "",
+    asn: Number(request.cf?.asn) || 0,
+    fetch: (u) => fetch(u, { cf: { cacheTtl: 86400, cacheEverything: true } }),
+    catalog: () => catalog(env),
+  };
+  const route = `${request.method} ${url.pathname}`;
+  try {
+    if (route === "GET /api/usage.json") {
+      const key = new Request(url.origin + "/api/usage.json");
+      const hit = await caches.default.match(key);
+      if (hit) return hit;
+      const res = json(await aggregate(uctx), 200, { "cache-control": "public, max-age=300" });
+      ctx.waitUntil(caches.default.put(key, res.clone()));
+      return res;
+    }
+    if (route === "GET /api/challenge") return json(await challenge(uctx), 200, { "cache-control": "no-store" });
+    if (route === "POST /api/install") return json(await register(uctx, await request.json().catch(() => null)), 201);
+    if (route === "POST /api/use") {
+      const body = await request.text();
+      if (body.length > 2048) return json({ error: "body too large" }, 413);
+      return json(await report(uctx, body, request.headers.get("x-sm-signature")));
+    }
+    return json({ error: "not found" }, 404);
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    console.error(e);
+    return json({ error: "internal error" }, 500);
+  }
+}
