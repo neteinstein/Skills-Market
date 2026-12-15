@@ -5,6 +5,7 @@ const TYPES = {
   html: "text/html; charset=utf-8",
   css: "text/css; charset=utf-8",
   js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
   json: "application/json; charset=utf-8",
   md: "text/markdown; charset=utf-8",
   svg: "image/svg+xml",
@@ -13,7 +14,7 @@ const TYPES = {
   txt: "text/plain; charset=utf-8",
 };
 // Only these paths are ever proxied: no path traversal, no serving workflow files or scripts.
-const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|votes|manual)\.json)$/;
+const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|votes|manual|security)\.json|skills\/[\w-]+\/(SKILL\.md|(scripts|references|assets)\/[\w-]+\.[\w]+))$/;
 
 export default {
   async fetch(request, env, ctx) {

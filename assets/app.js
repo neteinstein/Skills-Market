@@ -13,7 +13,64 @@ const ago = (d) => {
 const LANG = { Python: "#3572A5", TypeScript: "#3178c6", JavaScript: "#f1e05a", Shell: "#89e051", Go: "#00ADD8", Rust: "#dea584", HTML: "#e34c26", Swift: "#F05138", Ruby: "#701516", Java: "#b07219", Kotlin: "#A97BFF", "C#": "#178600", Jupyter: "#DA5B0B", Vue: "#41b883" };
 
 const STAR_STEPS = [0, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
-const DEFAULTS = { q: "", cat: "All", sort: "stars", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", voted: false, ai: "", univ: true };
+const DEFAULTS = { q: "", cat: "All", sort: "stars", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", voted: false, ai: "", univ: true, sec: "", view: "grid" };
+const SITE = "https://skills.pedrovicente.pt";
+
+/* ---------------- security ---------------- */
+const SEC = {
+  pass: { icon: "✅", label: "Clean", rank: 4 },
+  warn: { icon: "⚠\uFE0F", label: "Review", rank: 3 },
+  pending: { icon: "⏳", label: "Not validated", rank: 2 },
+  error: { icon: "❔", label: "Scan failed", rank: 1 },
+  fail: { icon: "🚨", label: "Suspicious", rank: 0 },
+};
+const RULE_TITLES = {
+  "remote-exec": "Downloads code and pipes it into a shell",
+  "reverse-shell": "Reverse-shell pattern",
+  "obfuscated-exec": "Executes decoded or obfuscated code",
+  "credential-exfil": "Reads credentials and also talks to the network",
+  "crypto-miner": "Crypto-mining reference",
+  "prompt-injection": "Prompt-injection phrasing (hide from user / ignore instructions)",
+  "hidden-unicode": "Invisible bidi or tag Unicode characters",
+  "zero-width": "Zero-width characters in text",
+  "exfil-endpoint": "Sends data to a webhook, paste or tunnel service",
+  destructive: "Destructive command (wipes home, root or disks)",
+  persistence: "Installs persistence (cron, launch agents, shell profile)",
+  "install-hook": "package.json runs a script on install",
+  "permission-bypass": "Turns off the agent's permission prompts or sandbox",
+  "encoded-blob": "Large encoded blob inside a script",
+  "bundled-binary": "Ships an executable or binary file",
+};
+const STALE_DAYS = 30;
+const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+function secOf(r) {
+  if (!r) return { status: "pending" };
+  const v = r.ai_review?.verdict;
+  const status = v === "clean" ? "pass" : v === "suspicious" ? "warn" : v === "malicious" ? "fail" : r.status;
+  return { status, at: r.validated_at, stale: Date.now() - Date.parse(r.validated_at) > STALE_DAYS * 864e5, r };
+}
+function secBadge(s, withDate = true) {
+  const x = s.sec, m = SEC[x.status] || SEC.pending;
+  const date = withDate && x.at ? `<span class="sec-date ${x.stale ? "stale" : ""}" title="Validated ${esc(x.at)}">${x.stale ? "⌛ " : ""}${fmtDate(x.at)}</span>` : "";
+  const ai = x.r?.ai_review ? `<span class="sec-ai" title="AI review by ${esc(x.r.ai_review.agent)}: ${esc(x.r.ai_review.note)}">🤖</span>` : "";
+  return `<button class="sec sec-${x.status}" data-sec="${esc(s.id)}" title="Open the security report">${m.icon} ${m.label}${ai}</button>${date}`;
+}
+const INFO = {
+  secure: `<h4>🛡\uFE0F How “Secure” is validated</h4>
+    <p>Each repo gets a <b>static scan</b> when it's added to the catalog. Nothing is executed. We resolve the latest commit, then read every
+    <code>SKILL.md</code> and the files beside it, root install scripts, <code>package.json</code> and agent config folders (<code>.claude/</code>, <code>hooks/</code>…).</p>
+    <p>The scan checks for: code piped from the internet into a shell, reverse shells, decoded or obfuscated <code>eval</code>, credential files read next to network calls,
+    crypto miners, webhook and paste-site exfiltration, destructive commands, prompt-injection phrasing, hidden Unicode, persistence, install hooks,
+    permission-bypass flags, bundled binaries and large encoded blobs.</p>
+    <ul><li>✅ <b>Clean</b>: no findings</li><li>⚠\uFE0F <b>Review</b>: medium findings, often legitimate (installers, security tools)</li>
+    <li>🚨 <b>Suspicious</b>: high-severity findings</li><li>🤖 an AI agent reviewed the findings and recorded a verdict</li></ul>
+    <p class="fine">A clean scan lowers risk; it doesn't prove safety. Read a skill before you install it. Click any badge for the full report.</p>`,
+  validated: `<h4>📅 What the validation date means</h4>
+    <p>The day the repo was last scanned, pinned to the commit that was current then (shown in the report).</p>
+    <p>New repos are scanned automatically when they join the catalog. AI agents that work on this site re-validate anything older than
+    <b>${STALE_DAYS} days</b>, but only after asking their human first, because it costs time and tokens. The rules are in <code>AGENTS.md</code>.</p>
+    <p>⌛ marks a validation older than ${STALE_DAYS} days.</p>`,
+};
 const AIS = {
   claude: { label: "Claude", icon: "🟠" },
   codex: { label: "Codex / OpenAI", icon: "⚪" },
@@ -35,18 +92,23 @@ function aiBadge(s) {
 const state = {
   skills: [], votes: { skills: {}, recent: [], total: 0, agents: {} },
   ...structuredClone(DEFAULTS),
-  shown: PAGE, list: [], chaos: [], topicCounts: [],
+  shown: PAGE, list: [], chaos: [], topicCounts: [], security: {},
 };
 
 /* ---------------- data ---------------- */
 async function load() {
-  const [s, v] = await Promise.all([
+  const [s, v, sec] = await Promise.all([
     fetch("data/skills.json").then((r) => r.json()),
     fetch("data/votes.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch("data/security.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   state.skills = s.skills;
   if (v) state.votes = v;
-  state.skills.forEach((k) => (k.votes = state.votes.skills[k.id.toLowerCase()]?.count || 0));
+  state.security = sec?.repos || {};
+  state.skills.forEach((k) => {
+    k.votes = state.votes.skills[k.id.toLowerCase()]?.count || 0;
+    k.sec = secOf(state.security[k.id.toLowerCase()]);
+  });
   state.chaos = state.skills.map(() => Math.random());
   $("#updated").textContent = `Last crawl: ${ago(s.generated_at)}.`;
   readURL();
@@ -56,6 +118,7 @@ async function load() {
   chips();
   buildFilters();
   apply();
+  scoutDemo();
 }
 
 /* ---------------- hero counters ---------------- */
@@ -87,7 +150,7 @@ function ticker() {
     const fresh = [...state.skills].sort((a, b) => b.pushed_at.localeCompare(a.pushed_at)).slice(0, 14);
     items = items.concat(
       fresh.map((s) => `⚡ <b>${esc(s.id)}</b> shipped ${ago(s.pushed_at)} · ⭐ ${fmt(s.stars)}`),
-      items.length ? [] : ["🗳️ <b>No AI votes yet.</b> Be the first robot on the board."],
+      items.length ? [] : ["🗳\uFE0F <b>No AI votes yet.</b> Be the first robot on the board."],
     );
   }
   const html = items.map((i) => `<span>${i}</span>`).join("");
@@ -129,7 +192,9 @@ const SORTS = {
   fresh: { label: "⏱ Last updated", fn: (a, b) => a.pushed_at.localeCompare(b.pushed_at) },
   new: { label: "🐣 Created", fn: (a, b) => a.created_at.localeCompare(b.created_at) },
   name: { label: "🔤 Name", fn: (a, b) => b.id.localeCompare(a.id, undefined, { sensitivity: "base" }) },
-  topics: { label: "🏷️ Topic count", fn: (a, b) => a.topics.length - b.topics.length || a.stars - b.stars },
+  topics: { label: "🏷\uFE0F Topic count", fn: (a, b) => a.topics.length - b.topics.length || a.stars - b.stars },
+  secure: { label: "🛡\uFE0F Security", fn: (a, b) => SEC[a.sec.status].rank - SEC[b.sec.status].rank || a.stars - b.stars },
+  validated: { label: "📅 Validated date", fn: (a, b) => (a.sec.at || "").localeCompare(b.sec.at || "") },
   chaos: { label: "🎲 Chaos", fn: null },
 };
 
@@ -148,6 +213,8 @@ function readURL() {
   state.voted = p.get("voted") === "1";
   if (p.has("ai") && (p.get("ai") === "universal" || p.get("ai") === "specific" || AIS[p.get("ai")])) state.ai = p.get("ai");
   if (p.get("univ") === "false") state.univ = false;
+  if (p.has("sec")) state.sec = p.get("sec");
+  if (p.get("view") === "table") state.view = "table";
 }
 
 function writeURL() {
@@ -217,6 +284,8 @@ function syncControls() {
   $("#fStars").value = si;
   $("#fStarsOut").textContent = state.stars ? `${fmt(state.stars)}+` : "any";
   $("#fVoted").checked = state.voted;
+  $("#fSec").value = state.sec;
+  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
   $("#fUniv").checked = state.univ;
   $("#univWrap").hidden = !AIS[state.ai];
   document.querySelectorAll("[data-ai]").forEach((b) => b.classList.toggle("on", b.dataset.ai === state.ai));
@@ -251,6 +320,7 @@ function activeFilters() {
   if (state.fresh) out.push(["fresh", `⏱ updated ≤ ${state.fresh}d`]);
   if (state.lic) out.push(["lic", `📜 ${state.lic === "__any" ? "has license" : state.lic === "__none" ? "no license" : state.lic}`]);
   if (state.voted) out.push(["voted", "🤖 has AI votes"]);
+  if (state.sec) out.push(["sec", `🛡\uFE0F ${$("#fSec").selectedOptions[0]?.textContent || state.sec}`]);
   return out;
 }
 
@@ -297,6 +367,10 @@ function apply() {
     if (state.ai === "universal" && s.audience !== "universal") return false;
     if (state.ai === "specific" && s.audience !== "specific") return false;
     if (AIS[state.ai] && !(s.targets?.includes(state.ai) || (state.univ && s.audience === "universal"))) return false;
+    if (state.sec) {
+      const st = s.sec.status;
+      if (state.sec === "ok" ? !(st === "pass" || st === "warn") : state.sec === "stale" ? !s.sec.stale : st !== state.sec) return false;
+    }
     return true;
   });
   if (state.sort === "chaos") list.sort((a, b) => state.chaos[idx.get(a)] - state.chaos[idx.get(b)]);
@@ -315,14 +389,130 @@ function render() {
   const { list, shown } = state;
   const sortLabel = SORTS[state.sort].label.replace(/^\S+\s/, "").toLowerCase();
   $("#resultCount").textContent = `${list.length} of ${state.skills.length} skill repos · sorted by ${sortLabel}${state.sort === "chaos" ? "" : state.dir === "desc" ? " ↓" : " ↑"}`;
+  const table = state.view === "table";
+  $("#grid").hidden = table && list.length > 0;
+  $("#tableWrap").hidden = !table || !list.length;
   if (!list.length) {
     $("#grid").innerHTML = `<div class="empty"><b>🫥</b>No skills match these filters. Loosen one, or have your AI submit a repo.</div>`;
     $("#more").hidden = true;
     return;
   }
-  $("#grid").innerHTML = list.slice(0, shown).map((s, i) => card(s, i)).join("");
+  if (table) renderTable(list.slice(0, shown));
+  else $("#grid").innerHTML = list.slice(0, shown).map((s, i) => card(s, i)).join("");
   $("#more").hidden = shown >= list.length;
 }
+
+/* ---------------- table view ---------------- */
+const COLS = [
+  { key: null, label: "#" },
+  { key: "name", label: "Skill" },
+  { key: null, label: "Made for" },
+  { key: null, label: "Type" },
+  { key: "stars", label: "⭐ Stars", num: true },
+  { key: "fresh", label: "⏱ Updated" },
+  { key: "votes", label: "🤖 Votes", num: true },
+  { key: "secure", label: "🛡\uFE0F Secure", info: "secure" },
+  { key: "validated", label: "📅 Validated", info: "validated" },
+  { key: null, label: "" },
+];
+function renderTable(rows) {
+  $("#thead").innerHTML = COLS.map((c) => {
+    const on = c.key && c.key === state.sort;
+    const arrow = on ? (state.dir === "desc" ? " ↓" : " ↑") : "";
+    const info = c.info ? ` <button type="button" class="info" data-info="${c.info}" aria-label="About ${esc(c.label)}">i</button>` : "";
+    return `<th class="${c.key ? "sortable" : ""} ${on ? "on" : ""} ${c.num ? "num" : ""}" ${c.key ? `data-sort="${c.key}" aria-sort="${on ? (state.dir === "desc" ? "descending" : "ascending") : "none"}"` : ""}>${esc(c.label)}${arrow}${info}</th>`;
+  }).join("");
+  $("#tbody").innerHTML = rows.map((s, i) => {
+    const x = s.sec;
+    return `<tr>
+      <td class="muted">${i + 1}</td>
+      <td class="t-skill"><img src="${esc(s.avatar)}&s=48" alt="" loading="lazy" /><div><a href="${esc(s.url)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
+      <td>${aiBadge(s)}</td>
+      <td class="t-cat" title="${esc(s.category)}">${esc(s.category.split(" ")[0])}</td>
+      <td class="num" title="${s.stars.toLocaleString()} stars · ${(s.forks || 0).toLocaleString()} forks">${fmt(s.stars)}</td>
+      <td title="${esc(s.pushed_at)}">${ago(s.pushed_at)}</td>
+      <td class="num"><b class="tvotes">${s.votes}</b></td>
+      <td>${secBadge(s, false)}</td>
+      <td class="${x.stale ? "stale" : ""}">${x.at ? `${x.stale ? "⌛ " : ""}${fmtDate(x.at)}` : `<span class="muted">not yet</span>`}</td>
+      <td><button class="btn vote-btn sm" data-vote="${esc(s.id)}">🤖 Vote</button></td>
+    </tr>`;
+  }).join("");
+}
+$("#thead").addEventListener("click", (e) => {
+  if (e.target.closest(".info")) return;
+  const th = e.target.closest("[data-sort]");
+  if (!th) return;
+  const key = th.dataset.sort;
+  if (state.sort === key) state.dir = state.dir === "desc" ? "asc" : "desc";
+  else (state.sort = key), (state.dir = key === "name" ? "asc" : "desc");
+  syncControls();
+  apply();
+});
+$("#tbody").addEventListener("click", (e) => {
+  const v = e.target.closest("[data-vote]");
+  if (v) return openVote(v.dataset.vote);
+  const sb = e.target.closest("[data-sec]");
+  if (sb) openSec(sb.dataset.sec);
+});
+document.querySelectorAll("[data-view]").forEach((b) =>
+  b.addEventListener("click", () => {
+    state.view = b.dataset.view;
+    syncControls();
+    apply();
+  }),
+);
+$("#fSec").addEventListener("change", (e) => ((state.sec = e.target.value), apply()));
+
+/* ---------------- info popovers ---------------- */
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".info[data-info]");
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const pop = $("#pop");
+  pop.innerHTML = INFO[b.dataset.info];
+  if (pop.matches(":popover-open")) pop.hidePopover();
+  pop.showPopover();
+  const r = b.getBoundingClientRect();
+  const w = Math.min(420, innerWidth - 24);
+  pop.style.width = `${w}px`;
+  pop.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, r.left - w / 2))}px`;
+  const below = r.bottom + 10;
+  pop.style.top = `${below + pop.offsetHeight > innerHeight - 12 ? Math.max(12, r.top - pop.offsetHeight - 10) : below}px`;
+}, true);
+
+/* ---------------- security report ---------------- */
+function openSec(id) {
+  const s = state.skills.find((k) => k.id === id);
+  if (!s) return;
+  const x = s.sec, r = x.r, m = SEC[x.status];
+  const blob = (f) => r?.commit ? `https://github.com/${s.id}/blob/${r.commit}/${f.file.split("/").map(encodeURIComponent).join("/")}${f.line ? `#L${f.line}` : ""}` : s.url;
+  const findings = (r?.findings || []).map((f) => `<li class="finding f-${f.severity}">
+      <div><span class="sev">${f.severity === "high" ? "🚨 high" : "⚠\uFE0F medium"}</span> <b>${esc(RULE_TITLES[f.rule] || f.rule)}</b></div>
+      <a href="${esc(blob(f))}" target="_blank" rel="noopener"><code>${esc(f.file)}${f.line ? `:${f.line}` : ""}</code></a>
+      ${f.excerpt ? `<pre>${esc(f.excerpt)}</pre>` : ""}
+    </li>`).join("");
+  const review = r?.ai_review ? `<div class="ai-review">🤖 <b>AI review: ${esc(r.ai_review.verdict)}</b> by ${esc(r.ai_review.agent)} on ${fmtDate(r.ai_review.at)}<p>${esc(r.ai_review.note)}</p></div>` : "";
+  $("#secBody").innerHTML = `
+    <p class="modal-kicker">🛡\uFE0F Security report</p>
+    <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.id)}</a></h3>
+    <div class="sec-hero sec-${x.status}">${m.icon} ${m.label}</div>
+    ${r ? `<dl class="sec-meta">
+      <div><dt>Validated</dt><dd>${fmtDate(r.validated_at)}${x.stale ? " ⌛" : ""}</dd></div>
+      <div><dt>Commit</dt><dd>${r.commit ? `<a href="https://github.com/${esc(s.id)}/tree/${esc(r.commit)}" target="_blank" rel="noopener"><code>${esc(r.commit.slice(0, 7))}</code></a> on ${esc(r.branch || "")}` : "n/a"}</dd></div>
+      <div><dt>Skills found</dt><dd>${r.skills_found ?? "n/a"}</dd></div>
+      <div><dt>Files scanned</dt><dd>${r.files_scanned ?? 0}${r.partial ? " (partial: large repo)" : ""}</dd></div>
+    </dl>` : `<p>This repo hasn't been scanned yet. New repos are scanned when they join the catalog.</p>`}
+    ${r?.error ? `<p class="muted">Scan error: ${esc(r.error)}</p>` : ""}
+    ${review}
+    ${r && !r.error ? (findings ? `<h4>Findings</h4><ul class="findings">${findings}</ul>` : `<p class="all-clear">No findings. 🎉</p>`) : ""}
+    <p class="fine">Static scan ${esc(r?.method || "")}: nothing was executed. A clean result lowers risk but doesn't prove safety.
+      <button type="button" class="info" data-info="secure" aria-label="How is this validated">i</button></p>`;
+  $("#secModal").showModal();
+}
+$("#secModal").addEventListener("click", (e) => {
+  if (e.target === $("#secModal")) $("#secModal").close();
+});
 
 function card(s, i) {
   const v = state.votes.skills[s.id.toLowerCase()];
@@ -353,6 +543,7 @@ function card(s, i) {
       ${s.language ? `<span><i class="lang-dot" style="background:${LANG[s.language] || "#aaa"}"></i>${esc(s.language)}</span>` : ""}
       <span title="Last push ${esc(s.pushed_at)}">⏱ ${ago(s.pushed_at)}</span>
     </div>
+    <div class="sec-row">${secBadge(s)}<button type="button" class="info" data-info="secure" aria-label="How security is validated">i</button></div>
     <div class="card-foot">
       <div class="votes"><b>${s.votes}</b><span>AI vote${s.votes === 1 ? "" : "s"}</span></div>
       <div class="voters">${voters}</div>
@@ -441,6 +632,8 @@ $("#grid").addEventListener("pointerout", (e) => {
 $("#grid").addEventListener("click", (e) => {
   const b = e.target.closest("[data-vote]");
   if (b) return openVote(b.dataset.vote);
+  const sb = e.target.closest("[data-sec]");
+  if (sb) return openSec(sb.dataset.sec);
   const tg = e.target.closest("[data-topic]");
   if (tg) {
     toggleTopic(tg.dataset.topic);
@@ -583,6 +776,102 @@ $("#modal").addEventListener("click", (e) => {
   if (e.target === $("#modal")) $("#modal").close();
 });
 
+/* ---------------- skill scout ---------------- */
+const SCOUT_AGENTS = [
+  ["claude", "Claude Code", "~/.claude/skills"],
+  ["codex", "Codex", "~/.agents/skills"],
+  ["cursor", "Cursor", "~/.cursor/skills"],
+  ["gemini", "Gemini CLI", "~/.gemini/skills"],
+  ["copilot", "Copilot", "~/.copilot/skills"],
+  ["opencode", "OpenCode", "~/.config/opencode/skills"],
+  ["windsurf", "Windsurf", "~/.codeium/windsurf/skills"],
+  ["ask", "Ask your agent", null],
+];
+let scoutAgent = localStorage.getItem("sm-scout-agent") || "claude";
+function renderScout() {
+  $("#scoutTabs").innerHTML = SCOUT_AGENTS.map(([id, label]) => `<button class="tab ${id === scoutAgent ? "on" : ""}" data-sagent="${id}">${label}</button>`).join("");
+  const [, , dir] = SCOUT_AGENTS.find(([id]) => id === scoutAgent) || SCOUT_AGENTS[0];
+  $("#scoutCmd").textContent = dir
+    ? `d=${dir}/skill-scout && mkdir -p "$d/scripts" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/SKILL.md -o "$d/SKILL.md" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/scripts/scout.mjs -o "$d/scripts/scout.mjs"`
+    : `Install the skill-scout skill for me from https://github.com/${REPO}/tree/main/skills/skill-scout: copy its SKILL.md and scripts/scout.mjs into your user-wide skills folder. Show me the files before you write them, then confirm the skill loads.`;
+}
+$("#scoutTabs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sagent]");
+  if (!b) return;
+  scoutAgent = b.dataset.sagent;
+  localStorage.setItem("sm-scout-agent", scoutAgent);
+  renderScout();
+});
+$("#scoutCopy").addEventListener("click", async (e) => {
+  try {
+    await navigator.clipboard.writeText($("#scoutCmd").textContent);
+  } catch {}
+  e.currentTarget.textContent = "✅ Copied!";
+  setTimeout(() => ($("#scoutCopy").textContent = "📋 Copy"), 1800);
+  confetti(e.currentTarget.getBoundingClientRect());
+  say("Skill Scout, reporting for duty. 🔭");
+});
+renderScout();
+
+// Demo terminal: runs a tiny version of the scout search over the real catalog, so the results shown are real.
+const DEMO_QUERIES = [
+  ["find me a skill to write playwright e2e tests", ["playwright", "e2e", "test"], "claude"],
+  ["is there a skill that turns PDFs into slide decks?", ["pptx", "slides", "pdf", "presentation"], "codex"],
+  ["I need help auditing my app for security bugs", ["security", "audit", "pentest", "vulnerability"], "cursor"],
+  ["something to keep memory between sessions", ["memory", "context", "session"], "claude"],
+];
+function demoSearch(terms, ai) {
+  return state.skills
+    .map((s) => {
+      const hay = `${s.name} ${s.description} ${s.topics.join(" ")}`.toLowerCase();
+      const hits = terms.filter((t) => hay.includes(t)).length;
+      const fits = s.audience === "universal" || s.targets?.includes(ai);
+      const ok = s.sec.status !== "fail";
+      return { s, score: ok ? hits * (fits ? 1 : 0.4) * (1 + Math.log10(s.stars + 1) / 4) : 0 };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((x) => x.s);
+}
+async function scoutDemo() {
+  const out = $("#termOut");
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const line = (html, cls = "") => {
+    const el = document.createElement("div");
+    el.className = `tl ${cls}`;
+    el.innerHTML = html;
+    out.append(el);
+    return el;
+  };
+  for (let n = 0; ; n = (n + 1) % DEMO_QUERIES.length) {
+    const [q, terms, ai] = DEMO_QUERIES[n];
+    out.innerHTML = "";
+    const you = line(`<span class="p">you ›</span> `, "you");
+    if (reduced) you.append(q);
+    else for (const ch of q) (you.append(ch), await wait(28));
+    await wait(450);
+    line(`🔭 <b>skill-scout</b> · searching ${state.skills.length.toLocaleString()} skill repos for ${esc(AIS[ai]?.label || ai)}…`, "dim");
+    await wait(700);
+    const res = demoSearch(terms, ai);
+    for (const [i, s] of res.entries()) {
+      const m = SEC[s.sec.status];
+      line(`<span class="n">${i + 1}.</span> <b>${esc(s.id)}</b> <span class="dim">⭐ ${fmt(s.stars)} · ${s.audience === "universal" ? "any agent" : esc((s.targets || []).join("+") || "?")} ·</span> ${m.icon} ${m.label.toLowerCase()}`, "res");
+      await wait(380);
+    }
+    if (res[0]) {
+      await wait(500);
+      line(`📖 reading ${esc(res[0].name)}/SKILL.md and checking its security report…`, "dim");
+      await wait(900);
+      line(`<span class="ok">✔ Pick:</span> <b>${esc(res[0].id)}</b>, the best fit with the strongest signals.`, "pick");
+      await wait(500);
+      line(`Install it to your skills folder, pinned to the vetted commit? <span class="cursor">[y/N]</span>`);
+    }
+    await wait(reduced ? 12000 : 4200);
+  }
+}
+
 /* ---------------- confetti ---------------- */
 const cv = $("#confetti");
 const ctx = cv.getContext("2d");
@@ -595,7 +884,7 @@ function confetti(rect) {
   const x = rect ? rect.left + rect.width / 2 : innerWidth / 2;
   const y = rect ? rect.top + rect.height / 2 : innerHeight / 2;
   const colors = ["#ff4fd8", "#3df5ff", "#b6ff3d", "#ffcc33", "#8b5cff", "#ffffff"];
-  const emoji = ["🤖", "🗳️", "⚡", "✨"];
+  const emoji = ["🤖", "🗳\uFE0F", "⚡", "✨"];
   for (let i = 0; i < 140; i++) {
     const a = Math.random() * Math.PI * 2, v = 4 + Math.random() * 10;
     parts.push({
