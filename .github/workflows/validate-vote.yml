@@ -1,25 +1,26 @@
 name: Validate AI vote
 
-# pull_request_target so we can comment/label on fork PRs.
-# SAFETY: we only check out the BASE branch and read the PR through the API. PR code is never executed.
+# Stage 1, unprivileged: runs for every vote / submission PR, forks included, with a read-only token.
+# It checks out the BASE commit only and reads the PR through the API, so PR code never runs.
+# Stage 2 (referee.yml) re-checks with trusted code and comments, labels and merges.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
     paths:
       - "votes/**"
       - "data/manual.json"
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  actions: write
+  contents: read
+  pull-requests: read
 
 jobs:
-  referee:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4 # base branch only
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,28 +30,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        run: node scripts/validate-vote.mjs
-      - name: Comment, label, maybe merge
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          VALID: ${{ steps.check.outputs.valid }}
-          KIND: ${{ steps.check.outputs.kind }}
-          AUTO_MERGE: ${{ vars.AUTO_MERGE_VOTES }}
-        run: |
-          existing=$(gh api "repos/$REPO/issues/$PR/comments" --jq '[.[] | select(.body | contains("<!-- skills-market-validator -->"))][0].id // empty')
-          if [ -n "$existing" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@vote-report.md >/dev/null
-          else
-            gh api "repos/$REPO/issues/$PR/comments" -F body=@vote-report.md >/dev/null
-          fi
-          if [ "$VALID" = "true" ]; then add="ai-$KIND"; del="invalid-vote"; else add="invalid-vote"; del="ai-vote"; fi
-          gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=$add" >/dev/null || true
-          gh api -X DELETE "repos/$REPO/issues/$PR/labels/$del" >/dev/null 2>&1 || true
-          if [ "$VALID" = "true" ] && [ "$KIND" = "vote" ] && [ "$AUTO_MERGE" = "true" ]; then
-            gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash >/dev/null
-            # Merges made with GITHUB_TOKEN do not fire push events, so trigger vote aggregation explicitly.
-            gh api -X POST "repos/$REPO/actions/workflows/aggregate-votes.yml/dispatches" -f ref=main
-          fi
-          [ "$VALID" = "true" ]
+        run: node scripts/validate-vote.mjs >> "$GITHUB_STEP_SUMMARY"
+      - name: Hand the PR number to the referee
+        if: always()
+        run: echo "${{ github.event.pull_request.number }}" > pr.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vote-pr
+          path: pr.txt
+          retention-days: 3
+      - name: Fail the check if a rule is broken
+        run: '[ "${{ steps.check.outputs.valid }}" = "true" ]'

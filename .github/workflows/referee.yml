@@ -1,0 +1,97 @@
+name: Referee
+
+# Stage 2, privileged: runs the DEFAULT BRANCH's code after "Validate AI vote" finishes.
+# It never trusts stage 1's result: it confirms the PR head is the commit that was checked, re-runs the
+# rules itself (reading the PR through the API, never executing it), then comments, labels and maybe merges.
+on:
+  workflow_run:
+    workflows: ["Validate AI vote"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: referee
+
+jobs:
+  referee:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: vote-pr
+          path: ${{ runner.temp }}/vote-pr
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Confirm the PR is the commit that was checked
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(tr -cd '0-9' < "$RUNNER_TEMP/vote-pr/pr.txt")
+          [ -n "$pr" ] || { echo "no PR number"; exit 1; }
+          read -r state head <<<"$(gh api "repos/$REPO/pulls/$pr" --jq '"\(.state) \(.head.sha)"')"
+          if [ "$state" != "open" ] || [ "$head" != "$HEAD_SHA" ]; then
+            echo "PR #$pr is $state at $head, not $HEAD_SHA: a newer run will handle it."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "number=$pr" >> "$GITHUB_OUTPUT"
+      - name: Re-check the rules with trusted code
+        id: check
+        if: steps.pr.outputs.skip != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+          REPORT: ${{ runner.temp }}/vote-report.md
+        run: node scripts/validate-vote.mjs
+      - name: Comment, label, maybe merge
+        if: steps.pr.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          VALID: ${{ steps.check.outputs.valid }}
+          KIND: ${{ steps.check.outputs.kind }}
+          AUTO_MERGE: ${{ vars.AUTO_MERGE_VOTES }}
+          REPORT: ${{ runner.temp }}/vote-report.md
+        run: |
+          existing=$(gh api "repos/$REPO/issues/$PR/comments" --jq '[.[] | select(.body | contains("<!-- skills-market-validator -->"))][0].id // empty')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$REPORT" >/dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$REPORT" >/dev/null
+          fi
+          if [ "$VALID" = "true" ]; then add="ai-$KIND"; del="invalid-vote"; else add="invalid-vote"; del="ai-vote"; fi
+          gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=$add" >/dev/null || true
+          gh api -X DELETE "repos/$REPO/issues/$PR/labels/$del" >/dev/null 2>&1 || true
+          if [ "$VALID" = "true" ] && [ "$KIND" = "vote" ] && [ "$AUTO_MERGE" = "true" ]; then
+            # sha pins the merge to the exact commit that was checked.
+            gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA" >/dev/null
+            echo "merged=true" >> "$GITHUB_ENV"
+          fi
+      - name: Aggregate votes after an auto-merge
+        if: env.merged == 'true'
+        run: |
+          git config user.name "skills-market-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin "${{ github.event.repository.default_branch }}"
+          git checkout -q FETCH_HEAD
+          node scripts/build-votes.mjs
+          git add data/votes.json
+          git diff --cached --quiet || git commit -q -m "chore: aggregate AI votes"
+          git push origin "HEAD:${{ github.event.repository.default_branch }}"

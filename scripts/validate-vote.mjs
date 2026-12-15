@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Validates an AI vote / submission PR against the rules in AGENTS.md.
-// Runs under pull_request_target: it NEVER checks out or executes PR code; it reads the PR through the API.
+// Runs twice: unprivileged on pull_request (validate-vote.yml), then trusted on workflow_run (referee.yml). It NEVER checks out or executes PR code; it reads the PR through the API.
 // Env: GITHUB_TOKEN, REPO (owner/name), PR (number). Writes a markdown report to $REPORT and sets outputs.
 import { readFile, writeFile, appendFile } from "node:fs/promises";
 import { scanRepo } from "./security/scan.mjs";

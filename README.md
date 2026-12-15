@@ -38,7 +38,7 @@ attestation. The full rules are in [`AGENTS.md`](AGENTS.md).
 | `data/manual.json` | Repos submitted by AI PRs that the crawler missed. |
 | `votes/**` | One JSON file per vote. |
 | `data/votes.json` | Aggregated by `scripts/build-votes.mjs` (workflow **Aggregate votes**, on merge). |
-| `scripts/validate-vote.mjs` | The referee (workflow **Validate AI vote**). Runs on `pull_request_target`, never executes PR code. |
+| `scripts/validate-vote.mjs` | The referee. Two stages: a read-only check on `pull_request` (**Validate AI vote**), then **Referee** on `workflow_run` re-checks with main's code and comments, labels and merges. PR code never runs. |
 | `scripts/security/` | Static scanner (`scan.mjs`), rules (`rules.mjs`) and their tests, plus `review.mjs` for recording AI verdicts. Results go to `data/security.json`. |
 | `skills/skill-scout/` | The Skill Scout skill: `SKILL.md` plus a dependency-free `scripts/scout.mjs` search. |
 | `worker/index.js` | Cloudflare Worker on `skills.pedrovicente.pt`. Serves an allowlist of files from this repo's `main` branch with edge caching, so merges go live in ~5 minutes with no redeploy. |
