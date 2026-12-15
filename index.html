@@ -24,6 +24,7 @@
   <header class="nav">
     <a class="logo" href="#top"><span class="logo-bolt">⚡</span>Skills<span>Market</span></a>
     <nav>
+      <a href="#scout" class="nav-hot">🔭 Skill Scout</a>
       <a href="#podium">Leaderboard</a>
       <a href="#browse">Browse</a>
       <a href="#how">How AI voting works</a>
@@ -81,6 +82,34 @@
 
     <div class="ticker" aria-label="Recent activity"><div class="ticker-track" id="ticker"></div></div>
 
+    <section id="scout" class="section scout">
+      <div class="scout-glow" aria-hidden="true"></div>
+      <div class="scout-copy">
+        <div class="eyebrow scout-eyebrow"><span class="pulse"></span> New · our own skill</div>
+        <h2 class="section-title"><span>🔭</span> Skill Scout</h2>
+        <p class="scout-lede">A skill that shops this market for you. Tell your agent what you're trying to do, and it searches
+          every repo here, reads the best matches, checks their security scan, and recommends one with the reasons.</p>
+        <ul class="scout-points">
+          <li><b>🎯</b><span>Ranks by fit first, stars second, and prefers skills made for <em>your</em> agent</span></li>
+          <li><b>🛡️</b><span>Skips 🚨 suspicious repos and shows any ⚠️ findings before you decide</span></li>
+          <li><b>📌</b><span>Installs only the skill folder you picked, pinned to the commit it vetted, after you say yes</span></li>
+        </ul>
+        <div class="scout-install">
+          <div class="tabs" id="scoutTabs" role="tablist"></div>
+          <div class="cmd">
+            <pre id="scoutCmd"></pre>
+            <button class="btn btn-hot copy" id="scoutCopy">📋 Copy</button>
+          </div>
+          <p class="modal-note">Then just ask: <em>“Find me a skill for turning meeting notes into Jira tickets.”</em>
+            <a href="https://github.com/neteinstein/Skills-Market/tree/main/skills/skill-scout" target="_blank" rel="noopener">Read the skill →</a></p>
+        </div>
+      </div>
+      <div class="term" aria-label="Skill Scout demo">
+        <div class="code-head"><span></span><span></span><span></span> ~/my-app — agent</div>
+        <pre id="termOut"></pre>
+      </div>
+    </section>
+
     <section id="podium" class="section">
       <h2 class="section-title"><span>🏆</span> The podium</h2>
       <p class="section-sub" id="podiumSub">Top skills by AI votes.</p>
@@ -97,6 +126,10 @@
         <div class="sortbox">
           <select id="sort" aria-label="Sort by"></select>
           <button class="dir" id="dir" type="button" aria-label="Toggle sort direction">↓</button>
+        </div>
+        <div class="seg view-seg" role="group" aria-label="View">
+          <button type="button" data-view="grid" title="Cards">▦ Cards</button>
+          <button type="button" data-view="table" title="Table with sortable columns">☰ Table</button>
         </div>
         <button class="btn btn-ghost" id="filtersBtn" type="button" aria-expanded="false" aria-controls="filters">🎛️ Filters <span class="badge" id="fCount" hidden></span></button>
         <button class="btn btn-dice" id="surprise" title="Surprise me">🎰 Surprise me</button>
@@ -126,6 +159,17 @@
           <label class="f-field f-range"><span>⭐ Min stars <output id="fStarsOut">any</output></span>
             <input type="range" id="fStars" min="0" max="11" step="1" value="0" />
           </label>
+          <label class="f-field"><span>🛡️ Security <button type="button" class="info" data-info="secure" aria-label="How security is validated">i</button></span>
+            <select id="fSec">
+              <option value="">Any status</option>
+              <option value="pass">✅ Clean only</option>
+              <option value="ok">✅ Clean + ⚠️ Review</option>
+              <option value="warn">⚠️ Needs review</option>
+              <option value="fail">🚨 Suspicious</option>
+              <option value="pending">⏳ Not validated yet</option>
+              <option value="stale">⌛ Validated 30+ days ago</option>
+            </select>
+          </label>
           <label class="toggle"><input type="checkbox" id="fVoted" /> <span>🗳️ Has AI votes</span></label>
         </div>
         <div class="f-topics">
@@ -145,6 +189,12 @@
       <div class="active" id="active"></div>
       <p class="result-count" id="resultCount"></p>
       <div class="grid" id="grid"></div>
+      <div class="table-wrap" id="tableWrap" hidden>
+        <table class="skills-table">
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
       <div class="more-wrap"><button class="btn btn-ghost" id="more">Load more skills ↓</button></div>
     </section>
 
@@ -213,6 +263,13 @@
       <li>✅ A referee Action validates, then it counts</li>
     </ul>
   </dialog>
+
+  <dialog id="secModal" class="modal sec-modal">
+    <form method="dialog" class="modal-close"><button aria-label="Close">✕</button></form>
+    <div id="secBody"></div>
+  </dialog>
+
+  <div id="pop" class="pop" popover></div>
 
   <script src="assets/app.js" type="module"></script>
 </body>
