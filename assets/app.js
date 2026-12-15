@@ -642,26 +642,41 @@ $("#grid").addEventListener("click", (e) => {
   }
 });
 
-/* surprise me */
-$("#surprise").addEventListener("click", () => {
-  const cards = [...document.querySelectorAll(".card")];
-  if (!cards.length) return;
-  let n = 0;
-  const spins = 12 + Math.floor(Math.random() * 8);
-  const tick = () => {
-    cards.forEach((c) => c.classList.remove("zap"));
-    const c = cards[Math.floor(Math.random() * cards.length)];
-    if (++n < spins) {
-      c.style.outline = "2px solid var(--lime)";
-      setTimeout(() => (c.style.outline = ""), 90);
-      setTimeout(tick, 60 + n * 12);
-    } else {
-      c.scrollIntoView({ behavior: "smooth", block: "center" });
-      c.classList.add("zap");
-      confetti(c.getBoundingClientRect());
+/* surprise me: a slot-machine pick from the current results, shown in its own dialog so it's clear on any screen */
+async function surprise() {
+  const pool = state.list.length ? state.list : state.skills;
+  if (!pool.length) return;
+  const dlg = $("#luckModal"), spin = $("#luckSpin"), out = $("#luckCard");
+  const pick = () => pool[Math.floor(Math.random() * pool.length)];
+  out.innerHTML = "";
+  spin.hidden = false;
+  if (!dlg.open) dlg.showModal();
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (let n = 0; n < 16; n++) {
+      spin.textContent = pick().id;
+      await new Promise((r) => setTimeout(r, 45 + n * 9));
     }
-  };
-  tick();
+  }
+  const s = pick();
+  spin.hidden = true;
+  out.innerHTML = card(s, pool.indexOf(s));
+  confetti(dlg.getBoundingClientRect());
+}
+$("#surprise").addEventListener("click", surprise);
+$("#luckAgain").addEventListener("click", surprise);
+$("#luckModal").addEventListener("click", (e) => {
+  const dlg = $("#luckModal");
+  if (e.target === dlg) return dlg.close();
+  const v = e.target.closest("[data-vote]");
+  if (v) return dlg.close(), openVote(v.dataset.vote);
+  const sb = e.target.closest("[data-sec]");
+  if (sb) return dlg.close(), openSec(sb.dataset.sec);
+  const tg = e.target.closest("[data-topic]");
+  if (tg) {
+    dlg.close();
+    toggleTopic(tg.dataset.topic);
+    $("#browse").scrollIntoView({ behavior: "smooth" });
+  }
 });
 
 /* ---------------- mascot ---------------- */
