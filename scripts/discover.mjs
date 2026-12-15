@@ -4,18 +4,43 @@
 import { readFile, writeFile } from "node:fs/promises";
 
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
-const PER_TOPIC_PAGES = Number(process.env.PAGES || 3); // 100 repos per page
-const MIN_STARS = Number(process.env.MIN_STARS || 10);
-const MAX_REPOS = Number(process.env.MAX_REPOS || 600);
+const PER_QUERY_PAGES = Number(process.env.PAGES || 10); // 100 repos per page; GitHub caps a query at 1000 results
+const MIN_STARS = Number(process.env.MIN_STARS || 3);
+const MAX_REPOS = Number(process.env.MAX_REPOS || 3000);
 
-const TOPICS = [
-  "agent-skills",
-  "claude-skills",
-  "claude-code-skills",
-  "claude-skill",
-  "agent-skill",
-  "skills-md",
-  "codex-skills",
+// Repository searches. Topics first, then keyword searches over name/description/readme.
+const QUERIES = [
+  "topic:agent-skills",
+  "topic:claude-skills",
+  "topic:claude-code-skills",
+  "topic:claude-skill",
+  "topic:agent-skill",
+  "topic:skills-md",
+  "topic:codex-skills",
+  "topic:skill-md",
+  "topic:anthropic-skills",
+  "topic:cursor-skills",
+  "topic:gemini-skills",
+  "topic:ai-skills",
+  "topic:agentskills",
+  "topic:claude-code-plugin",
+  '"agent skills" in:name,description',
+  '"claude skills" in:name,description',
+  '"SKILL.md" in:readme',
+  '"agent skill" in:description',
+  '"claude code skill" in:description',
+  '"codex skill" in:description',
+];
+
+// Curated "awesome" lists on the web: every GitHub repo they link to is checked for skills.
+const AWESOME_LISTS = [
+  "travisvn/awesome-claude-skills",
+  "ComposioHQ/awesome-claude-skills",
+  "VoltAgent/awesome-agent-skills",
+  "hesreallyhim/awesome-claude-code",
+  "BehiSecc/awesome-claude-skills",
+  "skillmatic-ai/awesome-agent-skills",
+  "heilcheng/awesome-agent-skills",
 ];
 
 const headers = {
@@ -84,17 +109,51 @@ async function main() {
     if (!found.has(r.full_name)) found.set(r.full_name, slim(r, src));
   };
 
-  for (const topic of TOPICS) {
-    for (let page = 1; page <= PER_TOPIC_PAGES; page++) {
-      const q = encodeURIComponent(`topic:${topic} stars:>=${MIN_STARS}`);
-      const data = await gh(
-        `https://api.github.com/search/repositories?q=${q}&sort=stars&order=desc&per_page=100&page=${page}`,
-      );
-      data.items.forEach((r) => add(r, `topic:${topic}`));
-      console.error(`topic:${topic} p${page} → ${data.items.length} (total ${found.size})`);
-      if (data.items.length < 100) break;
-      await sleep(TOKEN ? 2500 : 7000);
+  for (const query of QUERIES) {
+    for (let page = 1; page <= PER_QUERY_PAGES; page++) {
+      let data;
+      try {
+        const q = encodeURIComponent(`${query} stars:>=${MIN_STARS} fork:false`);
+        data = await gh(`https://api.github.com/search/repositories?q=${q}&sort=stars&order=desc&per_page=100&page=${page}`);
+      } catch (e) {
+        console.error(`${query} p${page}: ${e.message}`);
+        break;
+      }
+      const before = found.size;
+      data.items.forEach((r) => add(r, query.startsWith("topic:") ? query : "search"));
+      console.error(`${query} p${page} → ${data.items.length} (+${found.size - before}, total ${found.size})`);
+      await sleep(TOKEN ? 2200 : 6500);
+      if (data.items.length < 100 || page * 100 >= data.total_count) break;
     }
+  }
+
+  // Awesome lists: pull GitHub links out of their READMEs, then look the repos up in batches via search.
+  const linked = new Set();
+  for (const list of AWESOME_LISTS) {
+    for (const branch of ["main", "master"]) {
+      const res = await fetch(`https://raw.githubusercontent.com/${list}/${branch}/README.md`);
+      if (!res.ok) continue;
+      const md = await res.text();
+      for (const m of md.matchAll(/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?(?=[)\s\/#"'>\]]|$)/g)) {
+        const id = `${m[1]}/${m[2]}`;
+        if (!/^(sponsors|topics|orgs|apps|features|marketplace|settings|login)$/i.test(m[1])) linked.add(id);
+      }
+      console.error(`awesome ${list}: ${linked.size} linked repos so far`);
+      break;
+    }
+  }
+  const missing = [...linked].filter((id) => ![...found.keys()].some((k) => k.toLowerCase() === id.toLowerCase()));
+  // Search accepts many repo: qualifiers per query, which is far cheaper than one API call per repo.
+  for (let i = 0; i < missing.length; i += 20) {
+    const chunk = missing.slice(i, i + 20).map((id) => `repo:${id}`).join(" ");
+    try {
+      const data = await gh(`https://api.github.com/search/repositories?q=${encodeURIComponent(chunk)}&per_page=100`);
+      data.items.filter((r) => r.stargazers_count >= MIN_STARS).forEach((r) => add(r, "awesome-list"));
+    } catch (e) {
+      console.error(`awesome batch ${i}: ${e.message}`);
+    }
+    if (i % 200 === 0) console.error(`awesome lookup ${i}/${missing.length} (total ${found.size})`);
+    await sleep(TOKEN ? 2200 : 6500);
   }
 
   // Code search (needs a token): repositories that ship a SKILL.md file.
@@ -134,9 +193,11 @@ async function main() {
   } catch {}
 
   const skills = [...found.values()].sort((a, b) => b.stars - a.stars).slice(0, MAX_REPOS);
+  // One repo per line: compact, but still diff-friendly.
+  const body = skills.map((s) => "  " + JSON.stringify(s)).join(",\n");
   await writeFile(
     "data/skills.json",
-    JSON.stringify({ generated_at: new Date().toISOString(), count: skills.length, skills }, null, 1) + "\n",
+    `{"generated_at":${JSON.stringify(new Date().toISOString())},"count":${skills.length},"skills":[\n${body}\n]}\n`,
   );
   console.error(`wrote ${skills.length} repos`);
 }

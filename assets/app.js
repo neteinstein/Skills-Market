@@ -12,7 +12,7 @@ const ago = (d) => {
 };
 const LANG = { Python: "#3572A5", TypeScript: "#3178c6", JavaScript: "#f1e05a", Shell: "#89e051", Go: "#00ADD8", Rust: "#dea584", HTML: "#e34c26", Swift: "#F05138", Ruby: "#701516", Java: "#b07219", Kotlin: "#A97BFF", "C#": "#178600", Jupyter: "#DA5B0B", Vue: "#41b883" };
 
-const state = { skills: [], votes: { skills: {}, recent: [], total: 0, agents: {} }, q: "", cat: "All", sort: "votes", shown: PAGE, list: [], chaos: [] };
+const state = { skills: [], votes: { skills: {}, recent: [], total: 0, agents: {} }, q: "", cat: "All", sort: "stars", shown: PAGE, list: [], chaos: [] };
 
 /* ---------------- data ---------------- */
 async function load() {
