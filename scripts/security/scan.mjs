@@ -11,7 +11,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { RULES_VERSION, BINARY_EXT, MD_EXT, CODE_EXT, scanText } from "./rules.mjs";
+import { RULES_VERSION, BINARY_EXT, MD_EXT, CODE_EXT, TEST_FILE, scanText } from "./rules.mjs";
 
 const SECURITY_FILE = "data/security.json";
 const MAX_FILES = 300;
@@ -115,24 +115,26 @@ export function pickFiles(files) {
   const skillRoots = files
     .filter((f) => /(^|\/)skill\.md$/i.test(f.path))
     .map((f) => f.path.replace(/(^|\/)[^/]*$/, "$1"))
-    .filter((d) => !/(^|\/)(node_modules|vendor|\.git)\//.test(d));
+    .filter((d) => !/(^|\/)(node_modules|vendor|\.git)\//.test(d) && !TEST_FILE.test(d));
   const inSkill = (p) => skillRoots.some((r) => r === "" ? !p.includes("/") : p.startsWith(r));
   const isAgentConfig = (p) => /^(\.claude|\.claude-plugin|\.codex|\.cursor|\.gemini|hooks|\.agents)\//.test(p);
   const isRootScript = (p) => !p.includes("/") || /^(scripts|bin)\/[^/]+$/.test(p);
   const relevant = (p) => MD_EXT.test(p) || CODE_EXT.test(p);
 
-  const picked = [], binaries = [];
+  const picked = [], binaries = [], tests = [];
   for (const f of files) {
     if (/(^|\/)(node_modules|\.git|vendor|dist|build|__pycache__)\//.test(f.path)) continue;
     const scope = inSkill(f.path) || isAgentConfig(f.path) || (isRootScript(f.path) && !/^(readme|changelog|license|contributing|code_of_conduct)/i.test(f.path));
     if (!scope) continue;
+    // Test files are left out unless a SKILL.md names them (checked in scanRepo).
+    if (TEST_FILE.test(f.path)) { if (relevant(f.path) && f.size <= MAX_FILE_BYTES) tests.push(f); continue; }
     if (BINARY_EXT.test(f.path)) binaries.push(f.path);
     else if (relevant(f.path) && f.size <= MAX_FILE_BYTES) picked.push(f);
   }
   // SKILL.md files first, then scripts, then everything else.
   const rank = (p) => (/skill\.md$/i.test(p) ? 0 : CODE_EXT.test(p) ? 1 : 2);
   picked.sort((a, b) => rank(a.path) - rank(b.path) || a.size - b.size);
-  return { picked, binaries, skills: skillRoots.length };
+  return { picked, binaries, tests, skills: skillRoots.length };
 }
 
 export async function scanRepo(id) {
@@ -155,25 +157,34 @@ export async function scanRepo(id) {
   }
   if (!src) return { ...fail(errors.join("; ")), commit: head.commit, branch: head.branch };
 
-  const { picked, binaries, skills } = pickFiles(src.files);
+  const { picked, binaries, tests, skills } = pickFiles(src.files);
   const findings = binaries.slice(0, 5).map((file) => ({ rule: "bundled-binary", severity: "medium", file, line: 0, excerpt: "Executable or binary file shipped inside a skill" }));
   let total = 0, scanned = 0, partial = picked.length > MAX_FILES;
-  const queue = picked.slice(0, MAX_FILES);
-  await Promise.all(
-    Array.from({ length: 6 }, async () => {
-      while (queue.length) {
-        const f = queue.shift();
-        if (total + f.size > MAX_TOTAL_BYTES) { partial = true; continue; }
-        total += f.size;
-        try {
-          findings.push(...scanText(f.path, await src.read(f.path)));
-          scanned++;
-        } catch {
-          partial = true;
+  const skillDocs = [];
+  const scanAll = (list) => {
+    const queue = [...list];
+    return Promise.all(
+      Array.from({ length: 6 }, async () => {
+        while (queue.length) {
+          const f = queue.shift();
+          if (total + f.size > MAX_TOTAL_BYTES) { partial = true; continue; }
+          total += f.size;
+          try {
+            const text = await src.read(f.path);
+            if (/(^|\/)skill\.md$/i.test(f.path)) skillDocs.push(text);
+            findings.push(...scanText(f.path, text));
+            scanned++;
+          } catch {
+            partial = true;
+          }
         }
-      }
-    }),
-  );
+      }),
+    );
+  };
+  await scanAll(picked.slice(0, MAX_FILES));
+  // A test file that a SKILL.md tells the agent about is part of the skill: scan it like any other script.
+  const named = tests.filter((f) => skillDocs.some((d) => d.includes(f.path.split("/").pop())));
+  await scanAll(named);
 
   const order = { high: 0, medium: 1 };
   findings.sort((a, b) => order[a.severity] - order[b.severity] || a.file.localeCompare(b.file));
@@ -187,6 +198,7 @@ export async function scanRepo(id) {
     commit: head.commit,
     skills_found: skills,
     files_scanned: scanned,
+    ...(tests.length > named.length ? { tests_skipped: tests.length - named.length } : {}),
     ...(partial ? { partial: true } : {}),
     findings: findings.slice(0, 25),
     ms: Date.now() - started,

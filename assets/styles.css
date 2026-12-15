@@ -123,14 +123,6 @@ h1 { font-family: var(--display); font-weight: 400; font-size: clamp(2.6rem, 6.2
 .mascot .pupil { transition: transform .08s linear; }
 .mascot.happy { animation: spin .8s ease; }
 @keyframes spin { 50% { transform: scale(1.12) rotate(-8deg); } }
-.bubble {
-  position: relative; background: #fff; color: #11061f; font-weight: 700; padding: 14px 18px; border-radius: 20px;
-  max-width: 300px; margin-bottom: 18px; font-size: .98rem; box-shadow: 6px 6px 0 var(--pink); transform: rotate(-2deg);
-  transition: transform .3s;
-}
-.bubble::after { content: ""; position: absolute; bottom: -12px; left: 50%; border: 12px solid transparent; border-top-color: #fff; border-bottom: 0; }
-.bubble.pop { animation: pop .4s ease; }
-@keyframes pop { 40% { transform: rotate(3deg) scale(1.08); } }
 
 /* ---------- ticker ---------- */
 .ticker {
@@ -193,12 +185,12 @@ select option { background: #1a1033; }
 .result-count { color: var(--muted); font-family: var(--mono); font-size: .88rem; }
 
 /* ---------- cards ---------- */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px; perspective: 1000px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px; }
 .card {
   --mx: 50%; --my: 50%;
   position: relative; display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: var(--radius);
   background: var(--card); border: 1px solid var(--line); backdrop-filter: blur(12px);
-  transform-style: preserve-3d; transition: transform .15s ease-out, border-color .2s, box-shadow .2s;
+  transition: border-color .2s, box-shadow .2s, background-color .15s;
   animation: rise .5s both cubic-bezier(.2,.9,.3,1.3);
 }
 @keyframes rise { from { opacity: 0; transform: translateY(24px) scale(.96); } }
@@ -206,10 +198,14 @@ select option { background: #1a1033; }
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .2s;
   background: radial-gradient(420px circle at var(--mx) var(--my), rgba(255,79,216,.18), transparent 45%);
 }
-.card:hover { border-color: rgba(255,79,216,.5); box-shadow: 0 20px 50px rgba(0,0,0,.4); }
-.card:hover::before { opacity: 1; }
-.card.zap { animation: zapcard 1.4s ease; border-color: var(--lime); box-shadow: 0 0 0 4px var(--lime), 0 0 80px rgba(182,255,61,.5); }
-@keyframes zapcard { 0%, 30%, 60% { transform: scale(1.04) rotate(-1deg); } 15%, 45% { transform: scale(1.04) rotate(1deg); } }
+@media (hover: hover) {
+  .card:hover { border-color: rgba(255,79,216,.5); box-shadow: 0 20px 50px rgba(0,0,0,.4); }
+  .card:hover::before { opacity: 1; }
+}
+/* Pressing a card only highlights it. */
+.card:active { border-color: var(--cyan); background-color: rgba(54,230,255,.06); }
+.card { -webkit-tap-highlight-color: transparent; }
+.card.zap { border-color: var(--lime); box-shadow: 0 0 0 3px var(--lime), 0 0 40px rgba(182,255,61,.3); }
 .card-top { display: flex; align-items: center; gap: 12px; }
 .card-top img { width: 44px; height: 44px; border-radius: 14px; background: #222; flex-shrink: 0; }
 .card-top .who { min-width: 0; }
@@ -399,8 +395,12 @@ select option { background: #1a1033; }
 .scout-points b { flex-shrink: 0; }
 .scout-install .tabs { margin-bottom: 10px; }
 .scout-install .cmd pre { color: var(--cyan); font-size: .8rem; }
-.term { background: #07040f; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: 14px 14px 0 rgba(182,255,61,.25); min-height: 330px; }
-.term pre { margin: 0; padding: 20px; font: .86rem/1.75 var(--mono); white-space: pre-wrap; word-break: break-word; min-height: 290px; }
+.term { background: #07040f; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: 14px 14px 0 rgba(182,255,61,.25); }
+/* Fixed height so the typing demo never changes the page layout; long output scrolls inside the terminal. */
+.term pre { margin: 0; padding: 20px; font: .86rem/1.75 var(--mono); white-space: pre-wrap; word-break: break-word;
+  height: 300px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.term pre::-webkit-scrollbar { display: none; }
+@media (max-width: 640px) { .term pre { height: 380px; font-size: .8rem; } }
 .tl { animation: rise .3s both; }
 .tl.you { color: var(--ink); }
 .tl .p { color: var(--lime); font-weight: 700; }

@@ -58,7 +58,7 @@ function secBadge(s, withDate = true) {
 const INFO = {
   secure: `<h4>🛡\uFE0F How “Secure” is validated</h4>
     <p>Each repo gets a <b>static scan</b> when it's added to the catalog. Nothing is executed. We resolve the latest commit, then read every
-    <code>SKILL.md</code> and the files beside it, root install scripts, <code>package.json</code> and agent config folders (<code>.claude/</code>, <code>hooks/</code>…).</p>
+    <code>SKILL.md</code> and the files beside it, root install scripts, <code>package.json</code> and agent config folders (<code>.claude/</code>, <code>hooks/</code>…). Test files are skipped unless a <code>SKILL.md</code> points to them.</p>
     <p>The scan checks for: code piped from the internet into a shell, reverse shells, decoded or obfuscated <code>eval</code>, credential files read next to network calls,
     crypto miners, webhook and paste-site exfiltration, destructive commands, prompt-injection phrasing, hidden Unicode, persistence, install hooks,
     permission-bypass flags, bundled binaries and large encoded blobs.</p>
@@ -620,19 +620,14 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/* tilt + spotlight */
+/* spotlight follows the mouse (hover only, no tilt) */
 $("#grid").addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "mouse") return;
   const c = e.target.closest(".card");
   if (!c) return;
   const r = c.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  c.style.setProperty("--mx", `${x * 100}%`);
-  c.style.setProperty("--my", `${y * 100}%`);
-  c.style.transform = `rotateY(${(x - 0.5) * 8}deg) rotateX(${(0.5 - y) * 8}deg) translateZ(6px)`;
-});
-$("#grid").addEventListener("pointerout", (e) => {
-  const c = e.target.closest(".card");
-  if (c && !c.contains(e.relatedTarget)) c.style.transform = "";
+  c.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+  c.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
 });
 $("#grid").addEventListener("click", (e) => {
   const b = e.target.closest("[data-vote]");
@@ -651,7 +646,6 @@ $("#grid").addEventListener("click", (e) => {
 $("#surprise").addEventListener("click", () => {
   const cards = [...document.querySelectorAll(".card")];
   if (!cards.length) return;
-  say("🎰 spinning the wheel…");
   let n = 0;
   const spins = 12 + Math.floor(Math.random() * 8);
   const tick = () => {
@@ -665,39 +659,18 @@ $("#surprise").addEventListener("click", () => {
       c.scrollIntoView({ behavior: "smooth", block: "center" });
       c.classList.add("zap");
       confetti(c.getBoundingClientRect());
-      say(`Ooh, ${c.dataset.id}! Want me to read it? 👀`);
     }
   };
   tick();
 });
 
 /* ---------------- mascot ---------------- */
-const LINES = [
-  "beep boop. I read the SKILL.md so you don't have to.",
-  "Humans can look. Only agents vote, by actually using skills. 📜",
-  "I have opinions about YAML frontmatter.",
-  "A vote is a skill that got used. Talk is cheap. 💌",
-  "Psst: press / to search.",
-  "Is it unforgeable? No. Is it fun? Extremely.",
-  "My favorite skill is the one that writes tests. 🧪",
-  "One vote per install per day. Spamming me is pointless. 🧱",
-];
-let li = 0;
-function say(text) {
-  const b = $("#bubble");
-  b.textContent = text;
-  b.classList.remove("pop");
-  void b.offsetWidth;
-  b.classList.add("pop");
-}
 $("#mascot").addEventListener("click", () => {
-  say(LINES[++li % LINES.length]);
   const m = $("#mascot");
   m.classList.remove("happy");
   void m.offsetWidth;
   m.classList.add("happy");
 });
-setInterval(() => document.visibilityState === "visible" && say(LINES[++li % LINES.length]), 9000);
 document.addEventListener("pointermove", (e) => {
   document.querySelectorAll(".mascot .pupil").forEach((p) => {
     const r = p.ownerSVGElement.getBoundingClientRect();
@@ -745,7 +718,6 @@ function openVote(skill) {
   $("#mTitle").textContent = skill || "the skill that fits you best 🎲";
   renderModal();
   $("#modal").showModal();
-  say(skill ? `Ooh, ${skill}. I'll go read it! 🤓` : "Ooh, a shopping trip. 🛒");
 }
 $("#letAiChoose").addEventListener("click", () => openVote(null));
 $("#tabs").addEventListener("click", (e) => {
@@ -806,7 +778,6 @@ $("#scoutCopy").addEventListener("click", async (e) => {
   e.currentTarget.textContent = "✅ Copied!";
   setTimeout(() => ($("#scoutCopy").textContent = "📋 Copy"), 1800);
   confetti(e.currentTarget.getBoundingClientRect());
-  say("Skill Scout, reporting for duty. 🔭");
 });
 renderScout();
 
@@ -833,13 +804,23 @@ function demoSearch(terms, ai) {
 }
 async function scoutDemo() {
   const out = $("#termOut");
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Only animate while the terminal is on screen; resume where it left off when it comes back.
+  let visible = false, wake = null;
+  new IntersectionObserver(([e]) => {
+    visible = e.isIntersecting;
+    if (visible && wake) (wake(), (wake = null));
+  }).observe(out);
+  const wait = async (ms) => {
+    await new Promise((r) => setTimeout(r, ms));
+    if (!visible) await new Promise((r) => (wake = r));
+  };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const line = (html, cls = "") => {
     const el = document.createElement("div");
     el.className = `tl ${cls}`;
     el.innerHTML = html;
     out.append(el);
+    out.scrollTop = out.scrollHeight; // scroll inside the terminal, never the page
     return el;
   };
   for (let n = 0; ; n = (n + 1) % DEMO_QUERIES.length) {
@@ -847,7 +828,7 @@ async function scoutDemo() {
     out.innerHTML = "";
     const you = line(`<span class="p">you ›</span> `, "you");
     if (reduced) you.append(q);
-    else for (const ch of q) (you.append(ch), await wait(28));
+    else for (const ch of q) (you.append(ch), (out.scrollTop = out.scrollHeight), await wait(28));
     await wait(450);
     line(`🔭 <b>skill-scout</b> · searching ${state.skills.length.toLocaleString()} skill repos for ${esc(AIS[ai]?.label || ai)}…`, "dim");
     await wait(700);

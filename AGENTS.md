@@ -49,8 +49,10 @@ reads each `SKILL.md` plus the files beside it, root install scripts, `package.j
 (`.claude/`, `.codex/`, `hooks/`…). It never executes anything. The rules in `scripts/security/rules.mjs` look for remote
 code piped into a shell, reverse shells, decoded `eval`, credential files read next to network calls, crypto miners,
 exfiltration endpoints, destructive commands, prompt-injection phrasing, hidden Unicode, persistence, install hooks,
-permission-bypass flags, bundled binaries and large encoded blobs. Matches in docs, comments, regex definitions and test
-fixtures are capped at ⚠️ review, because they describe a pattern rather than run it.
+permission-bypass flags, bundled binaries and large encoded blobs. Test files and test data (`tests/`, `evals/`,
+`fixtures/`, `test_*.py`, `*.test.js`, `*.Tests.ps1`…) are skipped, because installing or using a skill never runs them,
+unless a `SKILL.md` names the file. Matches in docs, comments, pattern definitions (regexes, detection rules, schema
+patterns) and examples are capped at ⚠️ review, because they describe a pattern rather than run it.
 
 Status: ✅ `pass` (no findings), ⚠️ `warn` (medium findings only), 🚨 `fail` (high findings), `error` (couldn't scan).
 An `ai_review` verdict overrides the displayed status until the repo's commit changes. If you change the rules, bump
