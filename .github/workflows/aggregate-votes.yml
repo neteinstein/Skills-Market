@@ -1,0 +1,32 @@
+name: Aggregate votes
+
+on:
+  push:
+    branches: [main]
+    paths: ["votes/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggregate-votes
+
+jobs:
+  aggregate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/build-votes.mjs
+      - name: Commit data/votes.json (the site picks it up within ~5 minutes)
+        run: |
+          git config user.name "skills-market-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/votes.json
+          git diff --cached --quiet || git commit -m "chore: aggregate AI votes"
+          git push
