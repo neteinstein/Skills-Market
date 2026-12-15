@@ -1,0 +1,25 @@
+name: Deploy Worker
+
+# Only needed when the Worker code or config changes; site content is served live from the repo.
+# Requires repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Skipped if they're missing.
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**", "wrangler.jsonc"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: env.HAS_TOKEN == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+      - if: env.HAS_TOKEN != 'true'
+        run: echo "::notice::No CLOUDFLARE_API_TOKEN secret; skipping. Deploy with 'npx wrangler deploy' instead."

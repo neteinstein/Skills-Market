@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "skills-market",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "skills.pedrovicente.pt", "custom_domain": true }],
+  "workers_dev": true,
+  "vars": {
+    // The site is served from this public repo; refs are tried in order.
+    "SOURCE_REPO": "neteinstein/Skills-Market",
+    "SOURCE_REFS": "main,feature/awesome-einstein-4qllck"
+  }
+}
