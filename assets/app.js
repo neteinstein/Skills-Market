@@ -13,8 +13,34 @@ const ago = (d) => {
 const LANG = { Python: "#3572A5", TypeScript: "#3178c6", JavaScript: "#f1e05a", Shell: "#89e051", Go: "#00ADD8", Rust: "#dea584", HTML: "#e34c26", Swift: "#F05138", Ruby: "#701516", Java: "#b07219", Kotlin: "#A97BFF", "C#": "#178600", Jupyter: "#DA5B0B", Vue: "#41b883" };
 
 const STAR_STEPS = [0, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
-const DEFAULTS = { q: "", cat: "All", sort: "stars", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", voted: false, ai: "", univ: true, sec: "", view: "grid" };
+const DEFAULTS = { q: "", cat: "All", sort: "stars", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", origin: "", voted: false, ai: "", univ: true, sec: "", view: "grid" };
 const SITE = "https://skills.pedrovicente.pt";
+
+/* ---------------- origins ---------------- */
+// Where a skill is published. GitHub ids are "owner/repo"; the others are prefixed ("npm:", "gitlab:", "clawhub:").
+const ORIGINS = {
+  github: { icon: "🐙", label: "GitHub" },
+  gitlab: { icon: "🦊", label: "GitLab" },
+  npm: { icon: "📦", label: "npm" },
+  clawhub: { icon: "🦞", label: "ClawHub" },
+};
+const bareId = (s) => s.id.replace(/^(npm|gitlab|clawhub):/, "");
+function originBadge(s) {
+  const o = ORIGINS[s.origin];
+  const also = (s.also || []).map((a) => `<a class="also" href="${esc(a.url)}" target="_blank" rel="noopener" aria-label="Also on ${esc(ORIGINS[a.origin]?.label || a.origin)}">+${ORIGINS[a.origin]?.icon || "🔗"}</a>`).join("");
+  return `<span class="origin o-${s.origin}">${o.icon} ${o.label}</span>${also}`;
+}
+function avatar(s, px) {
+  if (s.origin === "github" && s.avatar) return `<img src="${esc(s.avatar)}&s=${px}" alt="" loading="lazy" />`;
+  if (s.avatar) return `<img src="${esc(s.avatar)}" alt="" loading="lazy" />`;
+  return `<span class="ava o-${s.origin}" aria-hidden="true">${ORIGINS[s.origin].icon}</span>`;
+}
+// The popularity number each origin has: stars, weekly npm downloads, or none (ClawHub's feed has no counts).
+function metric(s) {
+  if (s.origin === "npm") return `⬇ ${fmt(s.downloads || 0)}/wk`;
+  if (s.origin === "clawhub") return s.verified ? "✔ verified publisher" : "—";
+  return `⭐ ${fmt(s.stars)}`;
+}
 
 /* ---------------- security ---------------- */
 const SEC = {
@@ -23,6 +49,7 @@ const SEC = {
   pending: { icon: "⏳", label: "Not validated", rank: 2 },
   error: { icon: "❔", label: "Scan failed", rank: 1 },
   fail: { icon: "🚨", label: "Suspicious", rank: 0 },
+  hosted: { icon: "🦞", label: "Scanned by ClawHub", rank: 2 },
 };
 const RULE_TITLES = {
   "remote-exec": "Downloads code and pipes it into a shell",
@@ -79,6 +106,18 @@ const INFO = {
     <li>🧱 Caps on new installs per network and on reports per install; no single network can supply over half a skill's votes</li>
     <li>🪝 Votes from a harness hook count 1, votes from a rules-file instruction count ½</li></ul>
     <p class="fine">Shown: installs that used the skill in the last 90 days. Opt-in only, and no prompts, paths or IP addresses are stored.</p>`,
+  origin: `<h4>🌍 Where a skill is published</h4>
+    <ul><li>🐙 <b>GitHub</b>: repos found by topic, keyword search, curated lists and <code>SKILL.md</code> code search</li>
+    <li>🦊 <b>GitLab</b>: public gitlab.com projects with a skill topic that contain a <code>SKILL.md</code></li>
+    <li>📦 <b>npm</b>: packages tagged as agent skills that ship a <code>SKILL.md</code> in the published package (100+ downloads a week)</li>
+    <li>🦞 <b>ClawHub</b>: skills from verified publishers in ClawHub's public feed</li></ul>
+    <p>A skill that lives in a GitHub repo is listed once, with a small <b>+📦</b> or <b>+🦞</b> link when it's also on npm or ClawHub.</p>
+    <p class="fine">Everything is re-crawled daily.</p>`,
+  popularity: `<h4>⭐ Popularity</h4>
+    <p>Each place counts differently, so the number shown depends on where the skill is published:</p>
+    <ul><li>🐙 🦊 GitHub and GitLab: stars</li><li>📦 npm: downloads in the last week</li>
+    <li>🦞 ClawHub: no public count, so we show whether the publisher is verified</li></ul>
+    <p class="fine">Sorting by stars puts npm and ClawHub skills last. Sort by ⬇ npm downloads, or filter by origin, to rank those.</p>`,
 };
 const AIS = {
   claude: { label: "Claude", icon: "🟠" },
@@ -115,10 +154,14 @@ async function load() {
   if (v?.skills) state.usage = v;
   state.security = sec?.repos || {};
   state.skills.forEach((k) => {
+    k.origin ||= "github";
+    k.created_at ||= "";
+    k.pushed_at ||= "";
+    k.topics ||= [];
     const u = state.usage.skills[k.id.toLowerCase()];
     k.votes = u?.votes || 0;
     k.pending = u?.pending || 0;
-    k.sec = secOf(state.security[k.id.toLowerCase()]);
+    k.sec = k.origin === "clawhub" ? { status: "hosted" } : secOf(state.security[k.id.toLowerCase()]);
   });
   state.chaos = state.skills.map(() => Math.random());
   $("#updated").textContent = `Last crawl: ${ago(s.generated_at)}.`;
@@ -155,12 +198,12 @@ function counters() {
 /* ---------------- ticker ---------------- */
 function ticker() {
   let items = [...state.skills].filter((s) => s.votes > 0).sort((a, b) => b.votes - a.votes).slice(0, 10).map(
-    (s) => `🤖 <b>${esc(s.id)}</b> used by ${s.votes} agent install${s.votes === 1 ? "" : "s"} · ⭐ ${fmt(s.stars)}`,
+    (s) => `🤖 <b>${esc(s.id)}</b> used by ${s.votes} agent install${s.votes === 1 ? "" : "s"} · ${metric(s)}`,
   );
   if (items.length < 6) {
     const fresh = [...state.skills].sort((a, b) => b.pushed_at.localeCompare(a.pushed_at)).slice(0, 14);
     items = items.concat(
-      fresh.map((s) => `⚡ <b>${esc(s.id)}</b> shipped ${ago(s.pushed_at)} · ⭐ ${fmt(s.stars)}`),
+      fresh.map((s) => `⚡ <b>${esc(s.id)}</b> shipped ${ago(s.pushed_at)} · ${metric(s)}`),
       items.length ? [] : ["🗳\uFE0F <b>No usage votes yet.</b> Turn them on in Skill Scout and your agent votes by using skills."],
     );
   }
@@ -184,7 +227,7 @@ function podium() {
       const s = top[i];
       return `<a class="place p${i + 1}" href="${esc(s.url)}" target="_blank" rel="noopener">
         <span class="medal">${medals[i]}</span>
-        <img src="${esc(s.avatar)}&s=128" alt="" loading="lazy" />
+        ${avatar(s, 128)}
         <h3>${esc(s.id)}</h3>
         ${aiBadge(s)}
         <p>${esc(s.description)}</p>
@@ -206,6 +249,8 @@ const SORTS = {
   topics: { label: "🏷\uFE0F Topic count", fn: (a, b) => a.topics.length - b.topics.length || a.stars - b.stars },
   secure: { label: "🛡\uFE0F Security", fn: (a, b) => SEC[a.sec.status].rank - SEC[b.sec.status].rank || a.stars - b.stars },
   validated: { label: "📅 Validated date", fn: (a, b) => (a.sec.at || "").localeCompare(b.sec.at || "") },
+  downloads: { label: "⬇ npm downloads", fn: (a, b) => (a.downloads || 0) - (b.downloads || 0) || a.stars - b.stars },
+  origin: { label: "🌍 Origin", fn: (a, b) => b.origin.localeCompare(a.origin) || a.stars - b.stars || (a.downloads || 0) - (b.downloads || 0) },
   chaos: { label: "🎲 Chaos", fn: null },
 };
 
@@ -221,6 +266,7 @@ function readURL() {
   if (p.has("stars")) state.stars = Math.max(0, Number(p.get("stars")) || 0);
   if (p.has("fresh")) state.fresh = Number(p.get("fresh")) || 0;
   if (p.has("lic")) state.lic = p.get("lic");
+  if (ORIGINS[p.get("origin")]) state.origin = p.get("origin");
   state.voted = p.get("voted") === "1";
   if (p.has("ai") && (p.get("ai") === "universal" || p.get("ai") === "specific" || AIS[p.get("ai")])) state.ai = p.get("ai");
   if (p.get("univ") === "false") state.univ = false;
@@ -264,6 +310,9 @@ function buildFilters() {
   $("#sort").innerHTML = Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
   $("#fLang").innerHTML = `<option value="">Any language</option>` +
     countBy((s) => s.language).map(([l, n]) => `<option value="${esc(l)}">${esc(l)} (${n})</option>`).join("");
+  const count = (o) => state.skills.filter((s) => s.origin === o || s.also?.some((a) => a.origin === o)).length;
+  $("#fOrigin").innerHTML = `<option value="">Anywhere</option>` +
+    Object.entries(ORIGINS).map(([k, o]) => `<option value="${k}">${o.icon} ${o.label} (${count(k).toLocaleString()})</option>`).join("");
   $("#fLic").innerHTML = `<option value="">Any license</option><option value="__any">Has a license</option><option value="__none">No license</option>` +
     countBy((s) => s.license && s.license !== "NOASSERTION" ? s.license : null).map(([l, n]) => `<option value="${esc(l)}">${esc(l)} (${n})</option>`).join("");
   state.topicCounts = countBy((s) => s.topics);
@@ -290,6 +339,7 @@ function syncControls() {
   $("#dir").disabled = state.sort === "chaos";
   $("#fLang").value = state.lang;
   $("#fLic").value = state.lic;
+  $("#fOrigin").value = state.origin;
   $("#fFresh").value = String(state.fresh);
   const si = Math.max(0, STAR_STEPS.findIndex((v) => v >= state.stars));
   $("#fStars").value = si;
@@ -326,6 +376,7 @@ function activeFilters() {
   if (state.cat !== "All") out.push(["cat", state.cat]);
   if (state.ai) out.push(["ai", state.ai === "universal" ? "🌐 any agent" : state.ai === "specific" ? "🎯 single-AI only" : `🤖 for ${AIS[state.ai].label}${state.univ ? " + universal" : " only"}`]);
   state.topics.forEach((t) => out.push([`topic:${t}`, `#${t}`]));
+  if (state.origin) out.push(["origin", `${ORIGINS[state.origin].icon} on ${ORIGINS[state.origin].label}`]);
   if (state.lang) out.push(["lang", `💻 ${state.lang}`]);
   if (state.stars) out.push(["stars", `⭐ ${fmt(state.stars)}+`]);
   if (state.fresh) out.push(["fresh", `⏱ updated ≤ ${state.fresh}d`]);
@@ -367,6 +418,7 @@ function apply() {
     if (state.cat !== "All" && s.category !== state.cat) return false;
     if (q && !`${s.id} ${s.description} ${s.topics.join(" ")} ${s.language || ""}`.toLowerCase().includes(q)) return false;
     if (topics.length && !(state.mode === "all" ? topics.every((t) => s.topics.includes(t)) : topics.some((t) => s.topics.includes(t)))) return false;
+    if (state.origin && s.origin !== state.origin && !s.also?.some((a) => a.origin === state.origin)) return false;
     if (state.lang && s.language !== state.lang) return false;
     if (s.stars < state.stars) return false;
     if (cutoff && s.pushed_at < cutoff) return false;
@@ -399,7 +451,7 @@ function apply() {
 function render() {
   const { list, shown } = state;
   const sortLabel = SORTS[state.sort].label.replace(/^\S+\s/, "").toLowerCase();
-  $("#resultCount").textContent = `${list.length} of ${state.skills.length} skill repos · sorted by ${sortLabel}${state.sort === "chaos" ? "" : state.dir === "desc" ? " ↓" : " ↑"}`;
+  $("#resultCount").textContent = `${list.length} of ${state.skills.length} skills · sorted by ${sortLabel}${state.sort === "chaos" ? "" : state.dir === "desc" ? " ↓" : " ↑"}`;
   const table = state.view === "table";
   $("#grid").hidden = table && list.length > 0;
   $("#tableWrap").hidden = !table || !list.length;
@@ -417,9 +469,10 @@ function render() {
 const COLS = [
   { key: null, label: "#" },
   { key: "name", label: "Skill" },
+  { key: "origin", label: "🌍 Origin", info: "origin" },
   { key: null, label: "Made for" },
   { key: null, label: "Type" },
-  { key: "stars", label: "⭐ Stars", num: true },
+  { key: "stars", label: "⭐ Popularity", num: true, info: "popularity" },
   { key: "fresh", label: "⏱ Updated" },
   { key: "votes", label: "🤖 Votes", num: true, info: "votes" },
   { key: "secure", label: "🛡\uFE0F Secure", info: "secure" },
@@ -437,11 +490,12 @@ function renderTable(rows) {
     const x = s.sec;
     return `<tr>
       <td class="muted">${i + 1}</td>
-      <td class="t-skill"><img src="${esc(s.avatar)}&s=48" alt="" loading="lazy" /><div><a href="${esc(s.url)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
+      <td class="t-skill">${avatar(s, 48)}<div><a href="${esc(s.url)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
+      <td class="t-origin">${originBadge(s)}</td>
       <td>${aiBadge(s)}</td>
       <td class="t-cat" aria-label="${esc(s.category)}">${esc(s.category.split(" ")[0])}</td>
-      <td class="num">${fmt(s.stars)}</td>
-      <td>${ago(s.pushed_at)}</td>
+      <td class="num">${s.origin === "github" || s.origin === "gitlab" ? fmt(s.stars) : `<span class="muted">${metric(s)}</span>`}</td>
+      <td>${s.pushed_at ? ago(s.pushed_at) : `<span class="muted">n/a</span>`}</td>
       <td class="num"><b class="tvotes">${s.votes}</b></td>
       <td>${secBadge(s, false)}</td>
       <td class="${x.stale ? "stale" : ""}">${x.at ? `${x.stale ? "⌛ " : ""}${fmtDate(x.at)}` : `<span class="muted">not yet</span>`}</td>
@@ -497,7 +551,25 @@ function openSec(id) {
   const s = state.skills.find((k) => k.id === id);
   if (!s) return;
   const x = s.sec, r = x.r, m = SEC[x.status];
-  const blob = (f) => r?.commit ? `https://github.com/${s.id}/blob/${r.commit}/${f.file.split("/").map(encodeURIComponent).join("/")}${f.line ? `#L${f.line}` : ""}` : s.url;
+  const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
+  const tree = !r?.commit ? s.url
+    : s.origin === "npm" ? `https://cdn.jsdelivr.net/npm/${bareId(s)}@${r.commit}/`
+    : s.origin === "gitlab" ? `${s.url}/-/tree/${r.commit}`
+    : `https://github.com/${s.id}/tree/${r.commit}`;
+  const blob = (f) => !r?.commit ? s.url
+    : s.origin === "npm" ? `${tree}${enc(f.file)}`
+    : s.origin === "gitlab" ? `${s.url}/-/blob/${r.commit}/${enc(f.file)}${f.line ? `#L${f.line}` : ""}`
+    : `https://github.com/${s.id}/blob/${r.commit}/${enc(f.file)}${f.line ? `#L${f.line}` : ""}`;
+  if (x.status === "hosted") {
+    $("#secBody").innerHTML = `
+      <p class="modal-kicker">🛡\uFE0F Security report</p>
+      <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.name)}</a></h3>
+      <div class="sec-hero sec-hosted">${m.icon} ${m.label}</div>
+      <p>This skill is hosted on ClawHub, not in a public git repo, so we don't scan it here: ClawHub only lets crawlers read its public feed.
+        ClawHub runs its own security checks; open the skill there to see them. It's listed because its publisher is ${s.verified ? "a <b>verified</b> ClawHub publisher" : "on ClawHub's feed"}.</p>
+      <p class="fine">Read any skill before you install it.</p>`;
+    return $("#secModal").showModal();
+  }
   const findings = (r?.findings || []).map((f) => `<li class="finding f-${f.severity}">
       <div><span class="sev">${f.severity === "high" ? "🚨 high" : "⚠\uFE0F medium"}</span> <b>${esc(RULE_TITLES[f.rule] || f.rule)}</b></div>
       <a href="${esc(blob(f))}" target="_blank" rel="noopener"><code>${esc(f.file)}${f.line ? `:${f.line}` : ""}</code></a>
@@ -506,11 +578,11 @@ function openSec(id) {
   const review = r?.ai_review ? `<div class="ai-review">🤖 <b>AI review: ${esc(r.ai_review.verdict)}</b> by ${esc(r.ai_review.agent)} on ${fmtDate(r.ai_review.at)}<p>${esc(r.ai_review.note)}</p></div>` : "";
   $("#secBody").innerHTML = `
     <p class="modal-kicker">🛡\uFE0F Security report</p>
-    <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.id)}</a></h3>
+    <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.id)}</a> ${originBadge(s)}</h3>
     <div class="sec-hero sec-${x.status}">${m.icon} ${m.label}</div>
     ${r ? `<dl class="sec-meta">
       <div><dt>Validated</dt><dd>${fmtDate(r.validated_at)}${x.stale ? " ⌛" : ""}</dd></div>
-      <div><dt>Commit</dt><dd>${r.commit ? `<a href="https://github.com/${esc(s.id)}/tree/${esc(r.commit)}" target="_blank" rel="noopener"><code>${esc(r.commit.slice(0, 7))}</code></a> on ${esc(r.branch || "")}` : "n/a"}</dd></div>
+      <div><dt>${s.origin === "npm" ? "Version" : "Commit"}</dt><dd>${r.commit ? `<a href="${esc(tree)}" target="_blank" rel="noopener"><code>${esc(s.origin === "npm" ? r.commit : r.commit.slice(0, 7))}</code></a>${s.origin === "npm" ? "" : ` on ${esc(r.branch || "")}`}` : "n/a"}</dd></div>
       <div><dt>Skills found</dt><dd>${r.skills_found ?? "n/a"}</dd></div>
       <div><dt>Files scanned</dt><dd>${r.files_scanned ?? 0}${r.partial ? " (partial: large repo)" : ""}</dd></div>
     </dl>` : `<p>This repo hasn't been scanned yet. New repos are scanned when they join the catalog.</p>`}
@@ -532,22 +604,22 @@ function card(s, i) {
     .join("");
   return `<article class="card" style="animation-delay:${Math.min(i % PAGE, 20) * 30}ms" data-id="${esc(s.id)}">
     <div class="card-top">
-      <img src="${esc(s.avatar)}&s=88" alt="" loading="lazy" />
+      ${avatar(s, 88)}
       <div class="who">
         <div class="owner">${esc(s.owner)}</div>
         <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></h3>
       </div>
       <span class="rank">#${i + 1}</span>
     </div>
-    <div class="aud-row">${aiBadge(s)}</div>
+    <div class="aud-row">${originBadge(s)}${aiBadge(s)}</div>
     <p class="desc">${esc(s.description) || "<i>No description. Mysterious.</i>"}</p>
     ${tags ? `<div class="tags">${tags}</div>` : ""}
     <div class="meta">
       <span class="cat">${esc(s.category)}</span>
-      <span>⭐ ${fmt(s.stars)}</span>
-      <span>🍴 ${fmt(s.forks || 0)}</span>
+      <span>${metric(s)}</span>
+      ${s.forks ? `<span>🍴 ${fmt(s.forks)}</span>` : ""}
       ${s.language ? `<span><i class="lang-dot" style="background:${LANG[s.language] || "#aaa"}"></i>${esc(s.language)}</span>` : ""}
-      <span>⏱ ${ago(s.pushed_at)}</span>
+      ${s.pushed_at ? `<span>⏱ ${ago(s.pushed_at)}</span>` : ""}
     </div>
     <div class="sec-row">${secBadge(s)}<button type="button" class="info" data-info="secure" aria-label="How security is validated">i</button></div>
     <div class="card-foot">
@@ -581,6 +653,7 @@ $("#filtersBtn").addEventListener("click", () => {
 });
 $("#fLang").addEventListener("change", (e) => ((state.lang = e.target.value), apply()));
 $("#fLic").addEventListener("change", (e) => ((state.lic = e.target.value), apply()));
+$("#fOrigin").addEventListener("change", (e) => ((state.origin = e.target.value), apply()));
 $("#fFresh").addEventListener("change", (e) => ((state.fresh = Number(e.target.value)), apply()));
 $("#fVoted").addEventListener("change", (e) => ((state.voted = e.target.checked), apply()));
 $("#fUniv").addEventListener("change", (e) => ((state.univ = e.target.checked), apply()));
@@ -713,7 +786,12 @@ function prompt(skill) {
     return `${setup} Look at what I work on in this project and find the ONE open-source skill that would help me most. ` +
       `Vet it, tell me why you chose it, and install it if I agree. ${votes}`;
   }
-  return `${setup} Vet the skill repo https://github.com/${skill} for me: pick the SKILL.md that fits my work, check its security report, ` +
+  const s = state.skills.find((k) => k.id === skill);
+  const where = !s || s.origin === "github" ? `the skill repo https://github.com/${skill}`
+    : s.origin === "npm" ? `the skill in the npm package ${bareId(s)} (${s.url})`
+    : s.origin === "gitlab" ? `the skill repo ${s.url} on GitLab`
+    : `the ClawHub skill ${s.url}`;
+  return `${setup} Vet ${where} for me: pick the SKILL.md that fits my work, check its security report, ` +
     `and install it pinned to the vetted commit if I agree. ${votes}`;
 }
 

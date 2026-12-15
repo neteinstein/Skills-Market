@@ -1,6 +1,6 @@
 ---
 name: skill-scout
-description: Finds open-source agent skills that fit what the user wants to do. Searches the Skills Market catalog (thousands of GitHub skill repos with stars, target AI and a security scan), vets the best matches, and helps install or try one, with opt-in usage votes. Use when the user asks "is there a skill for…", wants a skill, plugin or ready-made workflow for a task, or asks what skills would help with their project.
+description: Finds open-source agent skills that fit what the user wants to do. Searches the Skills Market catalog (thousands of skills from GitHub, GitLab, npm and ClawHub, with popularity, target AI and a security scan), vets the best matches, and helps install or try one, with opt-in usage votes. Use when the user asks "is there a skill for…", wants a skill, plugin or ready-made workflow for a task, or asks what skills would help with their project.
 ---
 
 # Skill Scout
@@ -32,7 +32,7 @@ node <this-skill-dir>/scripts/scout.mjs "<query>" --ai <agent> --limit 8
 - Run two or three phrasings if the first one is thin. Repos flagged 🚨 suspicious are left out unless you pass
   `--include-unsafe`. Don't pass it unless the user asks.
 - No Node? Download `https://skills.pedrovicente.pt/data/skills.json` (large: filter it with `jq` or `grep`, don't read it
-  whole) and `https://skills.pedrovicente.pt/data/security.json`, then rank by relevance first and stars second.
+  whole) and `https://skills.pedrovicente.pt/data/security.json`, then rank by relevance first and popularity second (stars, or weekly downloads for npm).
 
 ### 3. Vet the top 2–3
 
@@ -73,8 +73,16 @@ Offer three options:
 | OpenCode | `.agents/skills/<name>/` | `~/.config/opencode/skills/<name>/` |
 | Windsurf | `.windsurf/skills/<name>/` | `~/.codeium/windsurf/skills/<name>/` |
 
-A pinned copy can be fetched without cloning:
-`https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path-to-skill>/SKILL.md`. Copy the files byte for byte:
+A pinned copy can be fetched without cloning. Use the search result's `id` to tell where it lives:
+
+| Origin | `id` looks like | Pinned file URL |
+|---|---|---|
+| 🐙 GitHub | `owner/repo` | `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>/SKILL.md` |
+| 🦊 GitLab | `gitlab:group/project` | `https://gitlab.com/api/v4/projects/<url-encoded group/project>/repository/files/<url-encoded path/SKILL.md>/raw?ref=<commit>` |
+| 📦 npm | `npm:package` | `https://cdn.jsdelivr.net/npm/<package>@<version>/<path>/SKILL.md` (list files: `https://data.jsdelivr.com/v1/packages/npm/<package>@<version>?structure=flat`) |
+| 🦞 ClawHub | `clawhub:publisher/slug` | Not mirrored here. Send the user to the skill's ClawHub page and let them install it with ClawHub's own tools. It was not scanned by Skills Market. |
+
+For npm, never `npm install` the package to get a skill: that runs its install scripts. Copy the files byte for byte:
 don't add comments to `SKILL.md`. Instead, write a receipt next to it, `.skills-market.json`, so the skill can be
 updated, audited and (if the user opts in) counted:
 
@@ -82,8 +90,10 @@ updated, audited and (if the user opts in) counted:
 { "repo": "owner/repo", "path": "path/to/skill-folder", "commit": "<40-char commit sha>", "installed_at": "<ISO date>" }
 ```
 
-`path` is the skill's folder inside the repo (`""` if `SKILL.md` is at the root). The commit must be the full sha you
-vetted (`git ls-remote https://github.com/<owner>/<repo> HEAD` gives the current one).
+`repo` is the search result's `id` exactly (`owner/repo`, `gitlab:group/project` or `npm:package`). `path` is the
+skill's folder inside the repo or package (`""` if `SKILL.md` is at the root). `commit` is the full sha you vetted
+(`git ls-remote https://github.com/<owner>/<repo> HEAD` gives GitHub's current one; GitLab works the same with
+`https://gitlab.com/<group>/<project>.git`), or for npm the exact package version.
 
 ### 6. Usage votes (ask once)
 

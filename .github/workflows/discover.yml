@@ -17,14 +17,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Crawl GitHub for agent skill repos
+      - name: Crawl GitHub, npm, GitLab and ClawHub for agent skills
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional read_api token: GitLab rate-limits anonymous API calls per IP, and runners share IPs.
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
           PAGES: "5"
         run: node scripts/discover.mjs
-      - name: Security-scan repos that just joined the catalog
+      - name: Security-scan skills that just joined the catalog
         env:
           SCAN_SOURCES: "jsdelivr,tarball"
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
         run: node scripts/security/scan.mjs --new --limit 800 --concurrency 12
       - name: Commit catalog and security results
         run: |

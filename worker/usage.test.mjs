@@ -199,3 +199,11 @@ test("rule-file votes count half; one network can't dominate; frozen skills vani
   agg = await aggregate({ ...ctx, now: ctx.now + 5 * DAY });
   assert.equal(agg.skills[REPO], undefined);
 });
+
+test("npm and GitLab skills are fetched from their own registries; ClawHub ids are refused", async () => {
+  const { skillFileUrl } = await import("./usage.js");
+  assert.equal(skillFileUrl("npm:@acme/skills", "1.2.3", "pdf"), "https://cdn.jsdelivr.net/npm/@acme/skills@1.2.3/pdf/SKILL.md");
+  assert.equal(skillFileUrl("gitlab:grp/sub/proj", "a".repeat(40), ""),
+    `https://gitlab.com/api/v4/projects/grp%2Fsub%2Fproj/repository/files/SKILL.md/raw?ref=${"a".repeat(40)}`);
+  assert.equal(skillFileUrl("o/r", "b".repeat(40), "x"), `https://raw.githubusercontent.com/o/r/${"b".repeat(40)}/x/SKILL.md`);
+});

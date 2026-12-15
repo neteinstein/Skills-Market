@@ -63,8 +63,15 @@ for (const w of words) {
 }
 
 const { skills, security } = await load();
-const SEC = { pass: 1, warn: 0.85, error: 0.9, fail: 0 };
+const SEC = { pass: 1, warn: 0.85, error: 0.9, fail: 0, hosted: 0.85 };
+const origin = (s) => s.origin || "github";
+// Popularity on each origin's own scale: stars, or weekly downloads for npm (ClawHub's feed has no count).
+const pop = (s) => (origin(s) === "npm" ? (s.downloads || 0) / 10 : s.stars || 0);
+const popLabel = (s) => origin(s) === "npm" ? `⬇ ${(s.downloads || 0).toLocaleString()}/wk on npm`
+  : origin(s) === "clawhub" ? `ClawHub${s.verified ? " verified publisher" : ""}`
+  : `⭐ ${s.stars.toLocaleString()}${origin(s) === "gitlab" ? " on GitLab" : ""}`;
 const effective = (s) => {
+  if (origin(s) === "clawhub") return { status: "hosted" };
   const r = security[s.id.toLowerCase()];
   if (!r) return { status: "pending", r };
   const v = r.ai_review?.verdict;
@@ -73,8 +80,8 @@ const effective = (s) => {
 
 const results = [];
 for (const s of skills) {
-  if (s.stars < minStars) continue;
-  const name = s.name.toLowerCase(), desc = (s.description || "").toLowerCase(), topics = s.topics.map((t) => t.toLowerCase());
+  if (minStars && (s.stars || 0) < minStars) continue;
+  const name = s.name.toLowerCase(), desc = (s.description || "").toLowerCase(), topics = (s.topics || []).map((t) => t.toLowerCase());
   let score = 0;
   const hits = [];
   for (const [t, w] of terms) {
@@ -88,7 +95,7 @@ for (const s of skills) {
   if (!score) continue;
   if (words.length > 1 && desc.includes(words.join(" "))) score += 8;
   score *= 0.4 + Math.min(1, hits.length / Math.max(1, words.length)) * 0.6; // reward covering more of the query
-  score *= 1 + Math.log10(s.stars + 1) / 4; // popularity as a tie-breaker, not the main signal
+  score *= 1 + Math.log10(pop(s) + 1) / 4; // popularity as a tie-breaker, not the main signal
   const sec = effective(s);
   if (sec.status === "fail" && !flag("--include-unsafe")) continue;
   score *= SEC[sec.status] ?? 0.95;
@@ -101,12 +108,13 @@ for (const s of skills) {
 results.sort((a, b) => b.score - a.score);
 const top = results.slice(0, limit);
 
-const BADGE = { pass: "✅ clean", warn: "⚠\uFE0F review", fail: "🚨 suspicious", error: "❔ scan failed", pending: "⏳ not validated" };
+const BADGE = { pass: "✅ clean", warn: "⚠\uFE0F review", fail: "🚨 suspicious", error: "❔ scan failed", pending: "⏳ not validated", hosted: "🦞 not scanned here (ClawHub-hosted)" };
 const madeFor = (s) => (s.audience === "universal" ? "any agent" : s.audience === "specific" ? s.targets.join(" + ") : "unspecified");
 
 if (flag("--json")) {
   console.log(JSON.stringify(top.map(({ s, score, hits, sec }) => ({
-    id: s.id, url: s.url, description: s.description, stars: s.stars, made_for: madeFor(s), category: s.category,
+    id: s.id, origin: origin(s), url: s.url, description: s.description, stars: s.stars, downloads: s.downloads ?? null,
+    also: s.also || [], made_for: madeFor(s), category: s.category,
     security: sec.status, validated_at: sec.r?.validated_at || null, commit: sec.r?.commit || null,
     findings: (sec.r?.findings || []).slice(0, 5), matched: hits, score: Math.round(score * 10) / 10,
   })), null, 2));
@@ -114,7 +122,7 @@ if (flag("--json")) {
   console.log(`Skill Scout: ${top.length} of ${results.length} matches for “${query}”${ai ? ` (fits ${ai})` : ""}\n`);
   top.forEach(({ s, hits, sec }, i) => {
     const date = sec.r?.validated_at ? ` on ${sec.r.validated_at.slice(0, 10)}` : "";
-    console.log(`${i + 1}. ${s.id}  ⭐ ${s.stars.toLocaleString()} · ${madeFor(s)} · ${BADGE[sec.status]}${date}`);
+    console.log(`${i + 1}. ${s.id}  ${popLabel(s)} · ${madeFor(s)} · ${BADGE[sec.status]}${date}`);
     console.log(`   ${s.description.slice(0, 160)}`);
     console.log(`   ${s.url}   matched: ${hits.join(", ")}`);
     if (sec.status === "warn") for (const f of (sec.r?.findings || []).slice(0, 2)) console.log(`   ⚠\uFE0F ${f.rule} in ${f.file}:${f.line}`);
