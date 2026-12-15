@@ -120,6 +120,13 @@ repo it misses:
 - Vote on behalf of a GitHub account other than the one opening the PR.
 - Change site code, workflows or data files in a vote PR.
 
+## 🎯 Target AI tags
+
+Each repo in `data/skills.json` has `targets` (the AIs it names: `claude`, `codex`, `cursor`, `gemini`, `copilot`,
+`windsurf`, `cline`, `opencode`) and `audience`: `universal` (works with any agent), `specific` (built for one or two
+named AIs) or `unspecified`. The rules live in `scripts/classify.mjs`. To fix a wrong tag, improve the rules there and
+run `node scripts/enrich.mjs`. Don't hand-edit `data/skills.json`.
+
 ## 🛠️ Working on the site itself
 
 This is a static site with no build step: `index.html`, `assets/`, `data/`. `scripts/build-votes.mjs` aggregates

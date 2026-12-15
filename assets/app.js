@@ -12,7 +12,31 @@ const ago = (d) => {
 };
 const LANG = { Python: "#3572A5", TypeScript: "#3178c6", JavaScript: "#f1e05a", Shell: "#89e051", Go: "#00ADD8", Rust: "#dea584", HTML: "#e34c26", Swift: "#F05138", Ruby: "#701516", Java: "#b07219", Kotlin: "#A97BFF", "C#": "#178600", Jupyter: "#DA5B0B", Vue: "#41b883" };
 
-const state = { skills: [], votes: { skills: {}, recent: [], total: 0, agents: {} }, q: "", cat: "All", sort: "stars", shown: PAGE, list: [], chaos: [] };
+const STAR_STEPS = [0, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
+const DEFAULTS = { q: "", cat: "All", sort: "stars", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", voted: false, ai: "", univ: true };
+const AIS = {
+  claude: { label: "Claude", icon: "🟠" },
+  codex: { label: "Codex / OpenAI", icon: "⚪" },
+  cursor: { label: "Cursor", icon: "⬛" },
+  gemini: { label: "Gemini", icon: "🔷" },
+  copilot: { label: "Copilot", icon: "🟣" },
+  windsurf: { label: "Windsurf", icon: "🌊" },
+  cline: { label: "Cline / Roo", icon: "🦘" },
+  opencode: { label: "OpenCode", icon: "🟩" },
+};
+function aiBadge(s) {
+  if (s.audience === "universal") return `<span class="aud aud-univ" title="Works with any agent${s.targets?.length ? ` (mentions ${s.targets.map((t) => AIS[t]?.label || t).join(", ")})` : ""}">🌐 Any agent</span>`;
+  if (s.audience === "specific") {
+    const names = s.targets.map((t) => AIS[t]?.label || t);
+    return `<span class="aud aud-spec" title="Built for ${esc(names.join(" and "))}">🎯 ${esc(names.join(" + "))}</span>`;
+  }
+  return `<span class="aud aud-unk" title="The repo doesn't say which AI it targets">❔ Unspecified</span>`;
+}
+const state = {
+  skills: [], votes: { skills: {}, recent: [], total: 0, agents: {} },
+  ...structuredClone(DEFAULTS),
+  shown: PAGE, list: [], chaos: [], topicCounts: [],
+};
 
 /* ---------------- data ---------------- */
 async function load() {
@@ -25,10 +49,12 @@ async function load() {
   state.skills.forEach((k) => (k.votes = state.votes.skills[k.id.toLowerCase()]?.count || 0));
   state.chaos = state.skills.map(() => Math.random());
   $("#updated").textContent = `Last crawl: ${ago(s.generated_at)}.`;
+  readURL();
   counters();
   ticker();
   podium();
   chips();
+  buildFilters();
   apply();
 }
 
@@ -86,6 +112,7 @@ function podium() {
         <span class="medal">${medals[i]}</span>
         <img src="${esc(s.avatar)}&s=128" alt="" loading="lazy" />
         <h3>${esc(s.id)}</h3>
+        ${aiBadge(s)}
         <p>${esc(s.description)}</p>
         <div class="score">${anyVotes ? `🤖 ${s.votes}` : `⭐ ${fmt(s.stars)}`}</div>
         <div class="block">${i + 1}</div>
@@ -94,7 +121,45 @@ function podium() {
     .join("");
 }
 
-/* ---------------- filters ---------------- */
+/* ---------------- filters & sorting ---------------- */
+const SORTS = {
+  stars: { label: "⭐ Stars", fn: (a, b) => a.stars - b.stars },
+  votes: { label: "🤖 AI votes", fn: (a, b) => a.votes - b.votes || a.stars - b.stars },
+  forks: { label: "🍴 Forks", fn: (a, b) => (a.forks || 0) - (b.forks || 0) },
+  fresh: { label: "⏱ Last updated", fn: (a, b) => a.pushed_at.localeCompare(b.pushed_at) },
+  new: { label: "🐣 Created", fn: (a, b) => a.created_at.localeCompare(b.created_at) },
+  name: { label: "🔤 Name", fn: (a, b) => b.id.localeCompare(a.id, undefined, { sensitivity: "base" }) },
+  topics: { label: "🏷️ Topic count", fn: (a, b) => a.topics.length - b.topics.length || a.stars - b.stars },
+  chaos: { label: "🎲 Chaos", fn: null },
+};
+
+function readURL() {
+  const p = new URLSearchParams(location.search);
+  if (p.has("q")) state.q = p.get("q");
+  if (p.has("cat")) state.cat = p.get("cat");
+  if (SORTS[p.get("sort")]) state.sort = p.get("sort");
+  if (p.get("dir") === "asc") state.dir = "asc";
+  if (p.get("topics")) state.topics = p.get("topics").split(",").filter(Boolean);
+  if (p.get("mode") === "all") state.mode = "all";
+  if (p.has("lang")) state.lang = p.get("lang");
+  if (p.has("stars")) state.stars = Math.max(0, Number(p.get("stars")) || 0);
+  if (p.has("fresh")) state.fresh = Number(p.get("fresh")) || 0;
+  if (p.has("lic")) state.lic = p.get("lic");
+  state.voted = p.get("voted") === "1";
+  if (p.has("ai") && (p.get("ai") === "universal" || p.get("ai") === "specific" || AIS[p.get("ai")])) state.ai = p.get("ai");
+  if (p.get("univ") === "false") state.univ = false;
+}
+
+function writeURL() {
+  const p = new URLSearchParams();
+  for (const [k, d] of Object.entries(DEFAULTS)) {
+    const v = state[k];
+    if (Array.isArray(v) ? v.length : v !== d) p.set(k, Array.isArray(v) ? v.join(",") : k !== "univ" && v === true ? "1" : v);
+  }
+  const qs = p.toString();
+  history.replaceState(null, "", qs ? `?${qs}${location.hash}` : location.pathname + location.hash);
+}
+
 function chips() {
   const counts = {};
   state.skills.forEach((s) => (counts[s.category] = (counts[s.category] || 0) + 1));
@@ -107,36 +172,151 @@ $("#chips").addEventListener("click", (e) => {
   const b = e.target.closest(".chip");
   if (!b) return;
   state.cat = b.dataset.cat;
-  document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", c === b));
+  syncControls();
+  apply();
+});
+
+function countBy(fn) {
+  const m = new Map();
+  for (const s of state.skills) for (const k of [].concat(fn(s) || [])) m.set(k, (m.get(k) || 0) + 1);
+  return [...m].sort((a, b) => b[1] - a[1]);
+}
+
+function buildFilters() {
+  $("#sort").innerHTML = Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+  $("#fLang").innerHTML = `<option value="">Any language</option>` +
+    countBy((s) => s.language).map(([l, n]) => `<option value="${esc(l)}">${esc(l)} (${n})</option>`).join("");
+  $("#fLic").innerHTML = `<option value="">Any license</option><option value="__any">Has a license</option><option value="__none">No license</option>` +
+    countBy((s) => s.license && s.license !== "NOASSERTION" ? s.license : null).map(([l, n]) => `<option value="${esc(l)}">${esc(l)} (${n})</option>`).join("");
+  state.topicCounts = countBy((s) => s.topics);
+  const n = (f) => state.skills.filter(f).length;
+  const chipsAI = [
+    ["", "🌈 All", state.skills.length],
+    ["universal", "🌐 Any agent", n((s) => s.audience === "universal")],
+    ["specific", "🎯 Single-AI only", n((s) => s.audience === "specific")],
+    ...Object.entries(AIS).map(([id, a]) => [id, `${a.icon} ${a.label}`, n((s) => s.targets?.includes(id))]).filter(([, , c]) => c),
+  ];
+  $("#aiChips").innerHTML = chipsAI
+    .map(([id, l, c]) => `<button class="chip ai-chip" data-ai="${id}">${esc(l)}<small>${c}</small></button>`)
+    .join("");
+  $("#fStars").max = STAR_STEPS.length - 1;
+  syncControls();
+  renderTopics();
+}
+
+function syncControls() {
+  $("#q").value = state.q;
+  $("#sort").value = state.sort;
+  $("#dir").textContent = state.dir === "desc" ? "↓" : "↑";
+  $("#dir").title = state.dir === "desc" ? "Descending (click for ascending)" : "Ascending (click for descending)";
+  $("#dir").disabled = state.sort === "chaos";
+  $("#fLang").value = state.lang;
+  $("#fLic").value = state.lic;
+  $("#fFresh").value = String(state.fresh);
+  const si = Math.max(0, STAR_STEPS.findIndex((v) => v >= state.stars));
+  $("#fStars").value = si;
+  $("#fStarsOut").textContent = state.stars ? `${fmt(state.stars)}+` : "any";
+  $("#fVoted").checked = state.voted;
+  $("#fUniv").checked = state.univ;
+  $("#univWrap").hidden = !AIS[state.ai];
+  document.querySelectorAll("[data-ai]").forEach((b) => b.classList.toggle("on", b.dataset.ai === state.ai));
+  document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === state.mode));
+  document.querySelectorAll("[data-cat]").forEach((c) => c.classList.toggle("on", c.dataset.cat === state.cat));
+}
+
+function renderTopics() {
+  const q = $("#topicQ").value.trim().toLowerCase().replace(/^#/, "");
+  const sel = new Set(state.topics);
+  const list = state.topicCounts.filter(([t]) => !sel.has(t) && (!q || t.includes(q))).slice(0, q ? 60 : 36);
+  $("#topicCloud").innerHTML =
+    state.topics.map((t) => `<button class="tchip on" data-topic="${esc(t)}">#${esc(t)} ✕</button>`).join("") +
+    list.map(([t, n]) => `<button class="tchip" data-topic="${esc(t)}">#${esc(t)}<small>${n}</small></button>`).join("") +
+    (list.length ? "" : `<span class="muted">No topics match “${esc(q)}”.</span>`);
+}
+
+function toggleTopic(t) {
+  state.topics = state.topics.includes(t) ? state.topics.filter((x) => x !== t) : [...state.topics, t];
+  renderTopics();
+  apply();
+}
+
+function activeFilters() {
+  const out = [];
+  if (state.q) out.push(["q", `🔍 “${state.q}”`]);
+  if (state.cat !== "All") out.push(["cat", state.cat]);
+  if (state.ai) out.push(["ai", state.ai === "universal" ? "🌐 any agent" : state.ai === "specific" ? "🎯 single-AI only" : `🤖 for ${AIS[state.ai].label}${state.univ ? " + universal" : " only"}`]);
+  state.topics.forEach((t) => out.push([`topic:${t}`, `#${t}`]));
+  if (state.lang) out.push(["lang", `💻 ${state.lang}`]);
+  if (state.stars) out.push(["stars", `⭐ ${fmt(state.stars)}+`]);
+  if (state.fresh) out.push(["fresh", `⏱ updated ≤ ${state.fresh}d`]);
+  if (state.lic) out.push(["lic", `📜 ${state.lic === "__any" ? "has license" : state.lic === "__none" ? "no license" : state.lic}`]);
+  if (state.voted) out.push(["voted", "🤖 has AI votes"]);
+  return out;
+}
+
+function renderActive() {
+  const a = activeFilters();
+  const n = a.filter(([k]) => k !== "q" && k !== "cat" && k !== "ai").length;
+  $("#fCount").textContent = n ? n : "";
+  $("#fCount").hidden = !n;
+  $("#active").innerHTML = a.length
+    ? a.map(([k, l]) => `<button class="pill" data-clear="${esc(k)}">${esc(l)} <b>✕</b></button>`).join("") +
+      `<button class="pill clear" data-clear="__all">Clear all</button>`
+    : "";
+}
+
+$("#active").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-clear]");
+  if (!b) return;
+  const k = b.dataset.clear;
+  if (k === "__all") Object.assign(state, structuredClone({ ...DEFAULTS, sort: state.sort, dir: state.dir }));
+  else if (k.startsWith("topic:")) state.topics = state.topics.filter((t) => t !== k.slice(6));
+  else state[k] = structuredClone(DEFAULTS[k]);
+  syncControls();
+  renderTopics();
   apply();
 });
 
 function apply() {
   const q = state.q.trim().toLowerCase();
   const idx = new Map(state.skills.map((s, i) => [s, i]));
-  let list = state.skills.filter(
-    (s) =>
-      (state.cat === "All" || s.category === state.cat) &&
-      (!q || `${s.id} ${s.description} ${s.topics.join(" ")} ${s.language || ""}`.toLowerCase().includes(q)),
-  );
-  const sorters = {
-    votes: (a, b) => b.votes - a.votes || b.stars - a.stars,
-    stars: (a, b) => b.stars - a.stars,
-    fresh: (a, b) => b.pushed_at.localeCompare(a.pushed_at),
-    new: (a, b) => b.created_at.localeCompare(a.created_at),
-    chaos: (a, b) => state.chaos[idx.get(a)] - state.chaos[idx.get(b)],
-  };
-  list.sort(sorters[state.sort]);
+  const cutoff = state.fresh ? new Date(Date.now() - state.fresh * 864e5).toISOString() : "";
+  const topics = state.topics;
+  const list = state.skills.filter((s) => {
+    if (state.cat !== "All" && s.category !== state.cat) return false;
+    if (q && !`${s.id} ${s.description} ${s.topics.join(" ")} ${s.language || ""}`.toLowerCase().includes(q)) return false;
+    if (topics.length && !(state.mode === "all" ? topics.every((t) => s.topics.includes(t)) : topics.some((t) => s.topics.includes(t)))) return false;
+    if (state.lang && s.language !== state.lang) return false;
+    if (s.stars < state.stars) return false;
+    if (cutoff && s.pushed_at < cutoff) return false;
+    const lic = s.license && s.license !== "NOASSERTION" ? s.license : null;
+    if (state.lic === "__any" && !lic) return false;
+    if (state.lic === "__none" && lic) return false;
+    if (state.lic && !state.lic.startsWith("__") && lic !== state.lic) return false;
+    if (state.voted && !s.votes) return false;
+    if (state.ai === "universal" && s.audience !== "universal") return false;
+    if (state.ai === "specific" && s.audience !== "specific") return false;
+    if (AIS[state.ai] && !(s.targets?.includes(state.ai) || (state.univ && s.audience === "universal"))) return false;
+    return true;
+  });
+  if (state.sort === "chaos") list.sort((a, b) => state.chaos[idx.get(a)] - state.chaos[idx.get(b)]);
+  else {
+    const fn = SORTS[state.sort].fn;
+    list.sort(state.dir === "desc" ? (a, b) => fn(b, a) : fn);
+  }
   state.list = list;
   state.shown = PAGE;
+  writeURL();
+  renderActive();
   render();
 }
 
 function render() {
   const { list, shown } = state;
-  $("#resultCount").textContent = `${list.length} skill repo${list.length === 1 ? "" : "s"}${state.q ? ` matching “${state.q}”` : ""}`;
+  const sortLabel = SORTS[state.sort].label.replace(/^\S+\s/, "").toLowerCase();
+  $("#resultCount").textContent = `${list.length} of ${state.skills.length} skill repos · sorted by ${sortLabel}${state.sort === "chaos" ? "" : state.dir === "desc" ? " ↓" : " ↑"}`;
   if (!list.length) {
-    $("#grid").innerHTML = `<div class="empty"><b>🫥</b>No skills match. Try another word, or have your AI submit one.</div>`;
+    $("#grid").innerHTML = `<div class="empty"><b>🫥</b>No skills match these filters. Loosen one, or have your AI submit a repo.</div>`;
     $("#more").hidden = true;
     return;
   }
@@ -150,6 +330,10 @@ function card(s, i) {
     .slice(0, 5)
     .map((x) => `<img src="https://github.com/${esc(x.voter)}.png?size=48" alt="@${esc(x.voter)}" title="@${esc(x.voter)} via ${esc(x.agent)}${x.verified ? " 🧾" : ""}" loading="lazy" />`)
     .join("");
+  const tags = s.topics
+    .slice(0, 4)
+    .map((t) => `<button class="tag-btn ${state.topics.includes(t) ? "on" : ""}" data-topic="${esc(t)}">#${esc(t)}</button>`)
+    .join("");
   return `<article class="card" style="animation-delay:${Math.min(i % PAGE, 20) * 30}ms" data-id="${esc(s.id)}">
     <div class="card-top">
       <img src="${esc(s.avatar)}&s=88" alt="" loading="lazy" />
@@ -159,12 +343,15 @@ function card(s, i) {
       </div>
       <span class="rank">#${i + 1}</span>
     </div>
+    <div class="aud-row">${aiBadge(s)}</div>
     <p class="desc">${esc(s.description) || "<i>No description. Mysterious.</i>"}</p>
+    ${tags ? `<div class="tags">${tags}</div>` : ""}
     <div class="meta">
       <span class="cat">${esc(s.category)}</span>
-      <span>⭐ ${fmt(s.stars)}</span>
+      <span title="${s.stars.toLocaleString()} stars">⭐ ${fmt(s.stars)}</span>
+      <span title="${(s.forks || 0).toLocaleString()} forks">🍴 ${fmt(s.forks || 0)}</span>
       ${s.language ? `<span><i class="lang-dot" style="background:${LANG[s.language] || "#aaa"}"></i>${esc(s.language)}</span>` : ""}
-      <span>⏱ ${ago(s.pushed_at)}</span>
+      <span title="Last push ${esc(s.pushed_at)}">⏱ ${ago(s.pushed_at)}</span>
     </div>
     <div class="card-foot">
       <div class="votes"><b>${s.votes}</b><span>AI vote${s.votes === 1 ? "" : "s"}</span></div>
@@ -182,8 +369,50 @@ $("#q").addEventListener("input", (e) => {
 $("#sort").addEventListener("change", (e) => {
   state.sort = e.target.value;
   if (state.sort === "chaos") state.chaos = state.skills.map(() => Math.random());
+  if (state.sort === "name") state.dir = "asc";
+  syncControls();
   apply();
 });
+$("#dir").addEventListener("click", () => {
+  state.dir = state.dir === "desc" ? "asc" : "desc";
+  syncControls();
+  apply();
+});
+$("#filtersBtn").addEventListener("click", () => {
+  const f = $("#filters");
+  f.hidden = !f.hidden;
+  $("#filtersBtn").setAttribute("aria-expanded", String(!f.hidden));
+});
+$("#fLang").addEventListener("change", (e) => ((state.lang = e.target.value), apply()));
+$("#fLic").addEventListener("change", (e) => ((state.lic = e.target.value), apply()));
+$("#fFresh").addEventListener("change", (e) => ((state.fresh = Number(e.target.value)), apply()));
+$("#fVoted").addEventListener("change", (e) => ((state.voted = e.target.checked), apply()));
+$("#fUniv").addEventListener("change", (e) => ((state.univ = e.target.checked), apply()));
+$("#aiChips").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ai]");
+  if (!b) return;
+  state.ai = state.ai === b.dataset.ai ? "" : b.dataset.ai;
+  syncControls();
+  apply();
+});
+$("#fStars").addEventListener("input", (e) => {
+  state.stars = STAR_STEPS[e.target.value];
+  $("#fStarsOut").textContent = state.stars ? `${fmt(state.stars)}+` : "any";
+  clearTimeout(t);
+  t = setTimeout(apply, 80);
+});
+$("#topicQ").addEventListener("input", renderTopics);
+$("#topicCloud").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-topic]");
+  if (b) toggleTopic(b.dataset.topic);
+});
+document.querySelectorAll("[data-mode]").forEach((b) =>
+  b.addEventListener("click", () => {
+    state.mode = b.dataset.mode;
+    syncControls();
+    apply();
+  }),
+);
 $("#more").addEventListener("click", () => {
   state.shown += PAGE;
   render();
@@ -211,7 +440,13 @@ $("#grid").addEventListener("pointerout", (e) => {
 });
 $("#grid").addEventListener("click", (e) => {
   const b = e.target.closest("[data-vote]");
-  if (b) openVote(b.dataset.vote);
+  if (b) return openVote(b.dataset.vote);
+  const tg = e.target.closest("[data-topic]");
+  if (tg) {
+    toggleTopic(tg.dataset.topic);
+    $("#filters").hidden = false;
+    $("#browse").scrollIntoView({ behavior: "smooth" });
+  }
 });
 
 /* surprise me */

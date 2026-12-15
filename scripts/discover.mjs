@@ -2,6 +2,7 @@
 // Discovers open-source AI agent skill repositories across GitHub and writes data/skills.json.
 // Works unauthenticated (slow, search-only) or with GITHUB_TOKEN (adds code search for SKILL.md files).
 import { readFile, writeFile } from "node:fs/promises";
+import { categorize, classifyTargets } from "./classify.mjs";
 
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
 const PER_QUERY_PAGES = Number(process.env.PAGES || 10); // 100 repos per page; GitHub caps a query at 1000 results
@@ -64,24 +65,6 @@ async function gh(url, attempt = 0) {
   return res.json();
 }
 
-const CATEGORIES = [
-  ["🧪 Science", /scien|biolog|chem|research|paper|arxiv|medic|genom/i],
-  ["📣 Marketing", /marketing|seo|copywrit|growth|cro\b|ads\b|social media/i],
-  ["🎨 Design", /design|ui\b|ux\b|figma|frontend|css|visual|diagram|slides|canvas/i],
-  ["🔐 Security", /secur|pentest|vuln|ctf|threat|audit/i],
-  ["📊 Data", /data|analytics|sql|spreadsheet|excel|csv|dashboard|chart/i],
-  ["🧠 Memory", /memory|context|knowledge|notes|obsidian|rag\b/i],
-  ["📝 Docs", /docs?\b|document|pdf|docx|writing|markdown|pptx/i],
-  ["⚙️ DevOps", /devops|deploy|cloud|kubernetes|docker|infra|terraform|ci\b/i],
-  ["🧰 Dev Workflow", /code|coding|develop|engineer|test|debug|refactor|git|review|tdd/i],
-];
-
-function categorize(repo) {
-  const hay = `${repo.description || ""} ${(repo.topics || []).join(" ")} ${repo.name}`;
-  for (const [cat, re] of CATEGORIES) if (re.test(hay)) return cat;
-  return "✨ Misc";
-}
-
 function slim(r, source) {
   return {
     id: r.full_name,
@@ -98,6 +81,7 @@ function slim(r, source) {
     created_at: r.created_at,
     pushed_at: r.pushed_at,
     category: categorize(r),
+    ...classifyTargets(r),
     source,
   };
 }
