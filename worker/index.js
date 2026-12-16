@@ -4,7 +4,7 @@
 // /api/* is the usage-vote API (worker/usage.js) on the USAGE_DB D1 database, plus /api/search (Skill Scout's ranking
 // over data/search.json, for agents without Node); changing it needs a redeploy.
 import { aggregate, challenge, HttpError, register, report } from "./usage.js";
-import { buildCorpus, detail, detailText, search, toJson, toText } from "../skills/skill-scout/scripts/scout.mjs";
+import { buildCorpus, corpusFromPack, detail, detailText, search, toJson, toText } from "../skills/skill-scout/scripts/scout.mjs";
 
 const TYPES = {
   html: "text/html; charset=utf-8",
@@ -154,19 +154,25 @@ let corpusCache = { at: 0, corpus: null };
 async function searchCorpus(env, origin) {
   if (corpusCache.corpus && Date.now() - corpusCache.at < 3600e3) return corpusCache.corpus;
   const ref = (env.SOURCE_REFS || "main").split(",")[0].trim();
-  const res = await fetch(`https://raw.githubusercontent.com/${env.SOURCE_REPO}/refs/heads/${ref}/data/search.json`, { cf: { cacheTtl: 300, cacheEverything: true } });
+  const raw = (f) => fetch(`https://raw.githubusercontent.com/${env.SOURCE_REPO}/refs/heads/${ref}/data/${f}`, { cf: { cacheTtl: 300, cacheEverything: true } });
+  const [res, packRes] = await Promise.all([raw("search.json"), raw("search-index.bin").catch(() => null)]);
   if (!res.ok) {
     if (corpusCache.corpus) return corpusCache.corpus;
     throw new HttpError(503, "search index unavailable");
   }
-  const { rows } = await res.json();
+  const { rows, generated_at: stamp } = await res.json();
   // Usage votes, from the cached /api/usage.json answer when there is one (never recomputed here).
   let votes = {};
   try {
     const hit = await caches.default.match(new Request(origin + "/api/usage.json"));
     if (hit) votes = Object.fromEntries(Object.entries((await hit.json()).skills || {}).map(([k, v]) => [k.toLowerCase(), { votes: v.votes }]));
   } catch {}
-  corpusCache = { at: Date.now(), corpus: buildCorpus(rows, votes) };
+  // The prebuilt index costs a few ms to load; building it here costs about a second of CPU (error 1102 on a cold
+  // isolate), so that's only the fallback, for a pack that's missing or from another commit than search.json.
+  let corpus = null;
+  if (packRes?.ok) corpus = corpusFromPack(rows, await packRes.arrayBuffer(), stamp, votes);
+  else await packRes?.body?.cancel();
+  corpusCache = { at: Date.now(), corpus: corpus || buildCorpus(rows, votes) };
   return corpusCache.corpus;
 }
 

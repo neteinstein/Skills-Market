@@ -33,13 +33,13 @@ jobs:
         env:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
         run: node scripts/skill-index.mjs --missing --limit 1500 --concurrency 12
-      - name: Rebuild the search index (data/search.json)
+      - name: Rebuild the search index (data/search.json, data/search-index.bin)
         run: node scripts/build-search.mjs
       - name: Commit catalog and security results
         run: |
           git config user.name "skills-market-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/skills.json data/security.json data/skill-index.json data/search.json
+          git add data/skills.json data/security.json data/skill-index.json data/search.json data/search-index.bin
           git diff --cached --quiet && exit 0
           git commit -m "chore: refresh skills catalog and scan new repos"
           # main can move while the crawl runs (a merged PR). Replay this commit on the new main and retry;
