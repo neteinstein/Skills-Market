@@ -61,8 +61,22 @@ export const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const installSecret = (secret, id) => hmac(secret, `install:${id}`);
 
 const AGENT = /^[a-z0-9][a-z0-9-]{1,30}$/;
-const REPO = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+// Skill ids: GitHub "owner/repo", "npm:<package>" (pinned to a version) or "gitlab:<group/…/project>" (pinned to a commit).
+// ClawHub-hosted skills can't vote: their files can't be fetched to check the hash.
+const REPO = /^(?:[\w.-]{1,100}\/[\w.-]{1,100}|npm:(?:@[a-z0-9][\w.-]{0,100}\/)?[a-z0-9][\w.-]{0,213}|gitlab:[\w.-]{1,100}(?:\/[\w.-]{1,100}){1,5})$/i;
 const COMMIT = /^[0-9a-f]{40}$/;
+const VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:[-+][\w.-]{1,60})?$/;
+const commitOk = (skill, commit) => (skill.startsWith("npm:") ? VERSION : COMMIT).test(commit || "");
+
+/** Where the real SKILL.md lives for a skill id, at an exact commit or version. */
+export function skillFileUrl(skill, commit, path) {
+  const file = `${path ? path + "/" : ""}SKILL.md`;
+  if (skill.startsWith("npm:")) return `https://cdn.jsdelivr.net/npm/${skill.slice(4)}@${commit}/${file}`;
+  if (skill.startsWith("gitlab:")) {
+    return `https://gitlab.com/api/v4/projects/${encodeURIComponent(skill.slice(7))}/repository/files/${encodeURIComponent(file)}/raw?ref=${commit}`;
+  }
+  return `https://raw.githubusercontent.com/${skill}/${commit}/${file}`;
+}
 const SKILL_PATH = /^(?:[\w.-]+(?:\/[\w.-]+)*)?$/;
 
 class HttpError extends Error {
@@ -117,8 +131,7 @@ async function verifySkillHash(ctx, repo, commit, path, sha) {
   const hit = await ctx.db.prepare("SELECT sha FROM skill_hashes WHERE skill_id = ?1 AND commit_sha = ?2 AND path = ?3")
     .bind(repo, commit, path).first();
   if (hit) return hit.sha === sha;
-  const url = `https://raw.githubusercontent.com/${repo}/${commit}/${path ? path + "/" : ""}SKILL.md`;
-  const res = await ctx.fetch(url);
+  const res = await ctx.fetch(skillFileUrl(repo, commit, path));
   if (!res.ok) return false;
   const real = await sha256(await res.arrayBuffer());
   await ctx.db.prepare("INSERT OR IGNORE INTO skill_hashes (skill_id, commit_sha, path, sha) VALUES (?1, ?2, ?3, ?4)")
@@ -133,7 +146,7 @@ export async function report(ctx, rawBody, signature) {
   if (!/^[0-9a-f]{32}$/.test(id || "")) fail(400, "install_id required");
   if (!safeEqual(signature || "", await hmac(await installSecret(ctx.secret, id), rawBody))) fail(401, "bad signature");
   if (Math.abs(ctx.now / 1000 - Number(ts)) > RULES.REPORT_SKEW_S) fail(401, "stale report");
-  if (!REPO.test(skill || "") || !COMMIT.test(commit || "") || !/^[0-9a-f]{64}$/.test(sha || "")) fail(400, "skill, commit and sha required");
+  if (!REPO.test(skill || "") || !commitOk(skill, commit) || !/^[0-9a-f]{64}$/.test(sha || "")) fail(400, "skill, commit and sha required");
   if (typeof path !== "string" || path.length > 200 || path.includes("..") || !SKILL_PATH.test(path)) fail(400, "bad path");
   if (!AGENT.test(agent || "") || !["hook", "rule"].includes(source)) fail(400, "agent and source (hook|rule) required");
 

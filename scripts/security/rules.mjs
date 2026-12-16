@@ -2,7 +2,7 @@
 // severity: "high" → 🚨 Suspicious, "medium" → ⚠\uFE0F Review. `in` picks which files a rule reads:
 //   "code" = scripts and config, "md" = markdown (SKILL.md, docs), "any" = both.
 // `mdSeverity` overrides the severity when the match is in markdown (docs often *describe* risky commands).
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 const SECRET_PATHS = /~?\/?\.ssh\/id_(rsa|ed25519|ecdsa|dsa)|\.aws\/credentials|\.git-credentials|\.netrc\b|\.docker\/config\.json|\.config\/gh\/hosts\.yml|\.kube\/config|(Chrome|Chromium|Edge|Brave)[^\n]{0,80}(Login Data|Cookies|Local State)|cookies\.sqlite|Library\/Keychains|security find-generic-password|\bwallet\.dat\b|Exodus\/exodus\.wallet/i;
 const NETWORK = /\bfetch\(|requests\.(post|put)|urllib\.request|http\.request|axios\.|curl\s|wget\s|Invoke-WebRequest|XMLHttpRequest|\bnc\s|socket\.connect/i;
@@ -128,7 +128,23 @@ export const BINARY_EXT = /\.(exe|dll|so|dylib|bin|msi|scr|com|jar|apk|elf|app|p
 export const MD_EXT = /\.(md|mdx|markdown|txt)$/i;
 // Docs and data describe things; scripts do things. High findings in these are capped at "medium".
 const DOC_EXT = /\.(md|mdx|markdown|txt|json|jsonl|ya?ml|toml|csv|html?)$/i;
-const TEST_PATH = /(^|\/)(tests?|__tests__|spec|fixtures?|examples?|samples?|payloads?)\/|\.(test|spec)\.[a-z]+$/i;
+// Test files and test data are skipped entirely: installing or using a skill never runs them. scan.mjs still scans a
+// test file that a SKILL.md mentions by name, so a payload can't hide behind a test-like name.
+export const TEST_FILE = new RegExp(
+  [
+    String.raw`(^|/)(tests?|__tests__|specs?|fixtures?|testdata|test_?data|__mocks__|mocks?|evals?|test_skills)/`,
+    String.raw`\.(test|spec)\.[a-z]+$`, // foo.test.js, foo.spec.ts
+    String.raw`(^|/)_?test_[^/]+\.[a-z]+$`, // test_x.py, _test_x.py
+    String.raw`(^|/)test-[^/]+\.(sh|bash|py|js|mjs|cjs|ts)$`, // test-foo.mjs
+    String.raw`_test\.(py|go|sh)$`, // foo_test.py
+    String.raw`\.tests\.ps1$`, // Pester: install.Tests.ps1
+  ].join("|"),
+  "i",
+);
+// Examples and payload collections describe patterns: findings there are capped at "medium".
+const SAMPLE_PATH = /(^|\/)(examples?|samples?|payloads?)\//i;
+// A line that defines a pattern (regex, detection rule, JSON-schema pattern) describes rather than runs it.
+const PATTERN_DEF = /\\[sdwbSuU]|re\.compile\(|\bRegExp\(|"pattern"\s*:|\bpattern\s*[:=]\s*[\/r"'`]|PatternRule\(|=\s*\/.+\/[dgimsuy]*\s*[,;)]?\s*$/;
 export const CODE_EXT = /\.(sh|bash|zsh|fish|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|mts|cts|rb|pl|php|lua|go|rs|json|ya?ml|toml)$|(^|\/)(Makefile|Dockerfile|install|setup)$/i;
 
 export function scanText(path, text) {
@@ -142,9 +158,9 @@ export function scanText(path, text) {
     if (!m) continue;
     const line = text.slice(0, m.index).split("\n").length;
     const raw = text.split("\n")[line - 1] || "";
-    // Comments, regex definitions, test fixtures and docs describe a pattern rather than run it: cap at "medium".
+    // Comments, pattern definitions, examples and docs describe a pattern rather than run it: cap at "medium".
     const comment = !isMd && /^\s*(#|\/\/|\/\*|\*|--|;|REM\b)/i.test(raw);
-    const describes = comment || /\\[sdwbS]/.test(raw) || TEST_PATH.test(path) || (DOC_EXT.test(path) && !rule.strictInDocs);
+    const describes = comment || PATTERN_DEF.test(raw) || SAMPLE_PATH.test(path) || (DOC_EXT.test(path) && !rule.strictInDocs);
     // Center the excerpt on the match so long lines still show what was flagged.
     const col = m.index - (text.lastIndexOf("\n", m.index - 1) + 1);
     const start = Math.max(0, col - 50);

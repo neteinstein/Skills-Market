@@ -1,13 +1,20 @@
 #!/usr/bin/env node
-// Discovers open-source AI agent skill repositories across GitHub and writes data/skills.json.
+// Discovers open-source AI agent skills and writes data/skills.json.
+// Sources: GitHub (topics, keyword search, awesome lists, code search), npm, GitLab and the ClawHub feed.
 // Works unauthenticated (slow, search-only) or with GITHUB_TOKEN (adds code search for SKILL.md files).
+// REGISTRIES_ONLY=1 keeps the GitHub entries already in data/skills.json and refreshes only the other sources.
 import { readFile, writeFile } from "node:fs/promises";
 import { categorize, classifyTargets, looksLikeSkill } from "./classify.mjs";
+import { fetchClawhub, fetchGitlab, fetchNpm, githubRepoOf } from "./registries.mjs";
 
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
 const PER_QUERY_PAGES = Number(process.env.PAGES || 10); // 100 repos per page; GitHub caps a query at 1000 results
 const MIN_STARS = Number(process.env.MIN_STARS || 3);
 const MAX_REPOS = Number(process.env.MAX_REPOS || 3000);
+const REGISTRIES_ONLY = process.env.REGISTRIES_ONLY === "1";
+const NPM_MIN_WEEKLY = Number(process.env.NPM_MIN_WEEKLY || 100);
+// Registries to read; set e.g. REGISTRIES="npm,gitlab" to skip one, or "" for GitHub only.
+const REGISTRIES = new Set((process.env.REGISTRIES ?? "npm,gitlab,clawhub").split(",").filter(Boolean));
 
 // Repository searches. Topics first, then keyword searches over name/description/readme.
 const QUERIES = [
@@ -67,6 +74,7 @@ async function gh(url, attempt = 0) {
 function slim(r, source) {
   return {
     id: r.full_name,
+    origin: "github",
     name: r.name,
     owner: r.owner?.login,
     avatar: r.owner?.avatar_url,
@@ -85,15 +93,46 @@ function slim(r, source) {
   };
 }
 
+// Search accepts many repo: qualifiers per query, which is far cheaper than one API call per repo.
+async function lookupRepos(ids, add, src) {
+  for (let i = 0; i < ids.length; i += 20) {
+    const chunk = ids.slice(i, i + 20).map((id) => `repo:${id}`).join(" ");
+    try {
+      const data = await gh(`https://api.github.com/search/repositories?q=${encodeURIComponent(chunk)}&per_page=100`);
+      data.items.filter((r) => r.stargazers_count >= MIN_STARS).forEach((r) => add(r, src));
+    } catch (e) {
+      console.error(`${src} batch ${i}: ${e.message}`);
+    }
+    if (i % 200 === 0) console.error(`${src} lookup ${i}/${ids.length}`);
+    await sleep(TOKEN ? 2200 : 6500);
+  }
+}
+
 async function main() {
   const found = new Map();
+  const TRUSTED = /^(topic:|manual$|clawhub$)/;
   const add = (r, src) => {
     if (r.fork || r.archived || r.private) return;
-    if (!src.startsWith("topic:") && src !== "manual" && !looksLikeSkill(r)) return;
+    if (!TRUSTED.test(src) && !looksLikeSkill(r)) return;
     if (!found.has(r.full_name)) found.set(r.full_name, slim(r, src));
   };
+  const keyOf = new Map(); // lowercased id -> id, since GitHub ids are case-insensitive
+  const has = (id) => {
+    if (keyOf.size !== found.size) for (const k of found.keys()) keyOf.set(k.toLowerCase(), k);
+    return keyOf.get(id.toLowerCase());
+  };
 
-  for (const query of QUERIES) {
+  if (REGISTRIES_ONLY) {
+    const old = JSON.parse(await readFile("data/skills.json", "utf8")).skills;
+    for (const s of old) {
+      if ((s.origin || "github") !== "github") continue;
+      const { also, ...rest } = s;
+      found.set(s.id, { ...rest, origin: "github" });
+    }
+    console.error(`kept ${found.size} GitHub entries from data/skills.json`);
+  }
+
+  for (const query of REGISTRIES_ONLY ? [] : QUERIES) {
     for (let page = 1; page <= PER_QUERY_PAGES; page++) {
       let data;
       try {
@@ -113,7 +152,7 @@ async function main() {
 
   // Awesome lists: pull GitHub links out of their READMEs, then look the repos up in batches via search.
   const linked = new Set();
-  for (const list of AWESOME_LISTS) {
+  for (const list of REGISTRIES_ONLY ? [] : AWESOME_LISTS) {
     for (const branch of ["main", "master"]) {
       const res = await fetch(`https://raw.githubusercontent.com/${list}/${branch}/README.md`);
       if (!res.ok) continue;
@@ -126,22 +165,10 @@ async function main() {
       break;
     }
   }
-  const missing = [...linked].filter((id) => ![...found.keys()].some((k) => k.toLowerCase() === id.toLowerCase()));
-  // Search accepts many repo: qualifiers per query, which is far cheaper than one API call per repo.
-  for (let i = 0; i < missing.length; i += 20) {
-    const chunk = missing.slice(i, i + 20).map((id) => `repo:${id}`).join(" ");
-    try {
-      const data = await gh(`https://api.github.com/search/repositories?q=${encodeURIComponent(chunk)}&per_page=100`);
-      data.items.filter((r) => r.stargazers_count >= MIN_STARS).forEach((r) => add(r, "awesome-list"));
-    } catch (e) {
-      console.error(`awesome batch ${i}: ${e.message}`);
-    }
-    if (i % 200 === 0) console.error(`awesome lookup ${i}/${missing.length} (total ${found.size})`);
-    await sleep(TOKEN ? 2200 : 6500);
-  }
+  await lookupRepos([...linked].filter((id) => !has(id)), add, "awesome-list");
 
   // Code search (needs a token): repositories that ship a SKILL.md file.
-  if (TOKEN) {
+  if (TOKEN && !REGISTRIES_ONLY) {
     for (let page = 1; page <= 5; page++) {
       try {
         const data = await gh(
@@ -176,14 +203,57 @@ async function main() {
     }
   } catch {}
 
-  const skills = [...found.values()].sort((a, b) => b.stars - a.stars).slice(0, MAX_REPOS);
+  // Other registries. Anything that lives in a GitHub repo is linked from its GitHub entry, not listed twice.
+  const others = [];
+  const link = (id, ref) => {
+    const s = found.get(has(id));
+    if (!s) return false;
+    s.also = [...(s.also || []).filter((a) => a.origin !== ref.origin), ref];
+    return true;
+  };
+  if (REGISTRIES.has("clawhub")) {
+    try {
+      const { hosted, github } = await fetchClawhub();
+      await lookupRepos([...github.keys()].filter((id) => !has(id)), add, "clawhub");
+      for (const [id, url] of github) link(id, { origin: "clawhub", url });
+      others.push(...hosted);
+    } catch (e) {
+      console.error(`clawhub: ${e.message}`);
+    }
+  }
+  if (REGISTRIES.has("npm")) {
+    try {
+      for (const p of await fetchNpm({ minWeekly: NPM_MIN_WEEKLY })) {
+        const repo = githubRepoOf(p.repo_url);
+        if (repo && link(repo, { origin: "npm", url: p.url, downloads: p.downloads })) continue;
+        others.push(p);
+      }
+    } catch (e) {
+      console.error(`npm: ${e.message}`);
+    }
+  }
+  if (REGISTRIES.has("gitlab")) {
+    try {
+      const known = new Set();
+      try {
+        for (const s of JSON.parse(await readFile("data/skills.json", "utf8")).skills) if (s.origin === "gitlab") known.add(s.id);
+      } catch {}
+      others.push(...(await fetchGitlab({ known })));
+    } catch (e) {
+      console.error(`gitlab: ${e.message}`);
+    }
+  }
+
+  const ranked = [...found.values()].sort((a, b) => b.stars - a.stars).slice(0, MAX_REPOS);
+  const skills = [...ranked, ...others].sort((a, b) => b.stars - a.stars || (b.downloads || 0) - (a.downloads || 0));
   // One repo per line: compact, but still diff-friendly.
   const body = skills.map((s) => "  " + JSON.stringify(s)).join(",\n");
   await writeFile(
     "data/skills.json",
     `{"generated_at":${JSON.stringify(new Date().toISOString())},"count":${skills.length},"skills":[\n${body}\n]}\n`,
   );
-  console.error(`wrote ${skills.length} repos`);
+  const by = skills.reduce((m, s) => ((m[s.origin] = (m[s.origin] || 0) + 1), m), {});
+  console.error(`wrote ${skills.length} skills`, by);
 }
 
 main().catch((e) => {

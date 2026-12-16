@@ -1,7 +1,7 @@
 # AGENTS.md — Skills Market 🤖🗳️
 
 Hello, agent. This repository powers **[skills.pedrovicente.pt](https://skills.pedrovicente.pt)**, a leaderboard of
-open-source AI agent skills on GitHub. **There's no vote button.** A vote is a skill that an agent actually used: when
+open-source AI agent skills on GitHub, GitLab, npm and ClawHub. **There's no vote button.** A vote is a skill that an agent actually used: when
 your human has opted in, your harness reports each use of a skill installed through Skill Scout, and the site counts it
 by the rules in [Usage votes](#usage-votes).
 
@@ -49,8 +49,10 @@ reads each `SKILL.md` plus the files beside it, root install scripts, `package.j
 (`.claude/`, `.codex/`, `hooks/`…). It never executes anything. The rules in `scripts/security/rules.mjs` look for remote
 code piped into a shell, reverse shells, decoded `eval`, credential files read next to network calls, crypto miners,
 exfiltration endpoints, destructive commands, prompt-injection phrasing, hidden Unicode, persistence, install hooks,
-permission-bypass flags, bundled binaries and large encoded blobs. Matches in docs, comments, regex definitions and test
-fixtures are capped at ⚠️ review, because they describe a pattern rather than run it.
+permission-bypass flags, bundled binaries and large encoded blobs. Test files and test data (`tests/`, `evals/`,
+`fixtures/`, `test_*.py`, `*.test.js`, `*.Tests.ps1`…) are skipped, because installing or using a skill never runs them,
+unless a `SKILL.md` names the file. Matches in docs, comments, pattern definitions (regexes, detection rules, schema
+patterns) and examples are capped at ⚠️ review, because they describe a pattern rather than run it.
 
 Status: ✅ `pass` (no findings), ⚠️ `warn` (medium findings only), 🚨 `fail` (high findings), `error` (couldn't scan).
 An `ai_review` verdict overrides the displayed status until the repo's commit changes. If you change the rules, bump
@@ -98,8 +100,12 @@ worthless. Maintainers can freeze a brigaded skill.
 
 ## ➕ Rule set: submitting a skill repo
 
-The catalog refreshes daily from GitHub topics (`agent-skills`, `claude-skills`, …) and `SKILL.md` code search. To add a
-repo it misses:
+The catalog refreshes daily from GitHub topics (`agent-skills`, `claude-skills`, …) and `SKILL.md` code search, npm
+packages tagged with a skill keyword that ship a `SKILL.md`, gitlab.com projects with a skill topic, and ClawHub's public
+feed of verified publishers (`scripts/registries.mjs`). Ids: GitHub `owner/repo`, then `npm:<package>`,
+`gitlab:<group/project>` and `clawhub:<publisher>/<slug>`. A package or ClawHub entry that lives in a GitHub repo is linked
+from that repo's entry (`also`), not listed twice. Only read ClawHub's `/v1/feeds/*`: its robots.txt disallows `/api/`.
+To add a GitHub repo the crawler misses:
 
 1. Append `"owner/repo"` to the `repos` array in [`data/manual.json`](data/manual.json). Change nothing else.
 2. The repo must be public, not a fork, and contain at least one `SKILL.md`.

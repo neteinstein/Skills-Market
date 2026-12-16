@@ -123,14 +123,6 @@ h1 { font-family: var(--display); font-weight: 400; font-size: clamp(2.6rem, 6.2
 .mascot .pupil { transition: transform .08s linear; }
 .mascot.happy { animation: spin .8s ease; }
 @keyframes spin { 50% { transform: scale(1.12) rotate(-8deg); } }
-.bubble {
-  position: relative; background: #fff; color: #11061f; font-weight: 700; padding: 14px 18px; border-radius: 20px;
-  max-width: 300px; margin-bottom: 18px; font-size: .98rem; box-shadow: 6px 6px 0 var(--pink); transform: rotate(-2deg);
-  transition: transform .3s;
-}
-.bubble::after { content: ""; position: absolute; bottom: -12px; left: 50%; border: 12px solid transparent; border-top-color: #fff; border-bottom: 0; }
-.bubble.pop { animation: pop .4s ease; }
-@keyframes pop { 40% { transform: rotate(3deg) scale(1.08); } }
 
 /* ---------- ticker ---------- */
 .ticker {
@@ -193,12 +185,12 @@ select option { background: #1a1033; }
 .result-count { color: var(--muted); font-family: var(--mono); font-size: .88rem; }
 
 /* ---------- cards ---------- */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px; perspective: 1000px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px; }
 .card {
   --mx: 50%; --my: 50%;
   position: relative; display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: var(--radius);
   background: var(--card); border: 1px solid var(--line); backdrop-filter: blur(12px);
-  transform-style: preserve-3d; transition: transform .15s ease-out, border-color .2s, box-shadow .2s;
+  transition: border-color .2s, box-shadow .2s, background-color .15s;
   animation: rise .5s both cubic-bezier(.2,.9,.3,1.3);
 }
 @keyframes rise { from { opacity: 0; transform: translateY(24px) scale(.96); } }
@@ -206,10 +198,16 @@ select option { background: #1a1033; }
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .2s;
   background: radial-gradient(420px circle at var(--mx) var(--my), rgba(255,79,216,.18), transparent 45%);
 }
-.card:hover { border-color: rgba(255,79,216,.5); box-shadow: 0 20px 50px rgba(0,0,0,.4); }
-.card:hover::before { opacity: 1; }
-.card.zap { animation: zapcard 1.4s ease; border-color: var(--lime); box-shadow: 0 0 0 4px var(--lime), 0 0 80px rgba(182,255,61,.5); }
-@keyframes zapcard { 0%, 30%, 60% { transform: scale(1.04) rotate(-1deg); } 15%, 45% { transform: scale(1.04) rotate(1deg); } }
+@media (hover: hover) {
+  .card:hover { border-color: rgba(255,79,216,.5); box-shadow: 0 20px 50px rgba(0,0,0,.4); }
+  .card:hover::before { opacity: 1; }
+}
+/* Pressing a card only highlights it. */
+.card:active { border-color: var(--cyan); background-color: rgba(54,230,255,.06); }
+.card { -webkit-tap-highlight-color: transparent; }
+.luck-spin { font: 700 1.25rem var(--mono); color: var(--lime); text-align: center; padding: 48px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.luck-card .card { animation: none; margin-top: 8px; border-color: var(--lime); box-shadow: 0 0 0 3px rgba(182,255,61,.35); }
+.luck-actions { display: flex; justify-content: center; margin-top: 16px; }
 .card-top { display: flex; align-items: center; gap: 12px; }
 .card-top img { width: 44px; height: 44px; border-radius: 14px; background: #222; flex-shrink: 0; }
 .card-top .who { min-width: 0; }
@@ -301,6 +299,22 @@ select option { background: #1a1033; }
 .aud-spec { background: rgba(255,204,51,.12); color: var(--amber); border: 1px solid rgba(255,204,51,.35); }
 .aud-unk { background: rgba(255,255,255,.06); color: var(--muted); border: 1px solid var(--line); }
 .place .aud { margin: 2px 0 8px; }
+.aud-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.origin { display: inline-block; font-size: .8rem; font-weight: 700; padding: 3px 10px; border-radius: 8px; white-space: nowrap; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--ink); }
+.o-github.origin { border-color: rgba(255,255,255,.22); }
+.o-gitlab.origin { background: rgba(252,109,38,.13); color: #ff9a62; border-color: rgba(252,109,38,.4); }
+.o-npm.origin { background: rgba(203,56,55,.14); color: #ff7b7a; border-color: rgba(203,56,55,.45); }
+.o-clawhub.origin { background: rgba(255,94,148,.13); color: #ff8fb6; border-color: rgba(255,94,148,.4); }
+.also { font-size: .75rem; font-weight: 700; text-decoration: none; padding: 2px 6px; border-radius: 7px; border: 1px dashed var(--line); color: var(--muted); margin-left: 4px; }
+.also:hover, .also:focus-visible { color: var(--ink); border-style: solid; }
+.ava { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 14px; font-size: 1.4rem; background: rgba(255,255,255,.07); border: 1px solid var(--line); }
+.ava.o-gitlab { background: rgba(252,109,38,.15); }
+.ava.o-npm { background: rgba(203,56,55,.16); }
+.ava.o-clawhub { background: rgba(255,94,148,.15); }
+.t-skill .ava { width: 32px; height: 32px; border-radius: 9px; font-size: 1rem; }
+.place .ava { width: 64px; height: 64px; border-radius: 18px; margin: 6px auto; font-size: 2rem; }
+.t-origin { white-space: nowrap; }
+.sec-hosted { color: #ff8fb6; }
 
 /* ---------- how ---------- */
 .steps { list-style: none; padding: 0; margin: 0 0 28px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; counter-reset: s; }
@@ -399,8 +413,12 @@ select option { background: #1a1033; }
 .scout-points b { flex-shrink: 0; }
 .scout-install .tabs { margin-bottom: 10px; }
 .scout-install .cmd pre { color: var(--cyan); font-size: .8rem; }
-.term { background: #07040f; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: 14px 14px 0 rgba(182,255,61,.25); min-height: 330px; }
-.term pre { margin: 0; padding: 20px; font: .86rem/1.75 var(--mono); white-space: pre-wrap; word-break: break-word; min-height: 290px; }
+.term { background: #07040f; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: 14px 14px 0 rgba(182,255,61,.25); }
+/* Fixed height so the typing demo never changes the page layout; long output scrolls inside the terminal. */
+.term pre { margin: 0; padding: 20px; font: .86rem/1.75 var(--mono); white-space: pre-wrap; word-break: break-word;
+  height: 300px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.term pre::-webkit-scrollbar { display: none; }
+@media (max-width: 640px) { .term pre { height: 380px; font-size: .8rem; } }
 .tl { animation: rise .3s both; }
 .tl.you { color: var(--ink); }
 .tl .p { color: var(--lime); font-weight: 700; }
@@ -498,3 +516,4 @@ select option { background: #1a1033; }
 .t-skill { max-width: 320px; }
 .t-skill p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .skills-table th, .skills-table td { padding-left: 10px; padding-right: 10px; }
+.luck-modal .modal-kicker { padding-right: 48px; }

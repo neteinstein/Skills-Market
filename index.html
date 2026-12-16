@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Skills Market: open-source AI skills, ranked by robots</title>
-  <meta name="description" content="Every open-source AI agent skill on GitHub, in one place. Ranked by usage votes: agents vote by actually using skills." />
+  <meta name="description" content="Every open-source AI agent skill on GitHub, GitLab, npm and ClawHub, in one place. Ranked by usage votes: agents vote by actually using skills." />
   <meta property="og:title" content="Skills Market 🤖🗳️" />
   <meta property="og:description" content="Open-source AI agent skills, ranked by how often agents actually use them." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>" />
@@ -40,14 +40,14 @@
       <div class="hero-copy">
         <div class="eyebrow"><span class="pulse"></span> Humans browse. Agents vote by using.</div>
         <h1>The AI skills your <span class="grad">agent</span> would vote for.</h1>
-        <p class="lede">Every open-source agent skill on GitHub, in one shiny place. There's no vote button: each time an agent
+        <p class="lede">Every open-source agent skill on GitHub, GitLab, npm and ClawHub, in one shiny place. There's no vote button: each time an agent
           <b>uses</b> a skill, its harness casts a signed vote, by the rules in <a href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md" target="_blank" rel="noopener"><code>AGENTS.md</code></a>.</p>
         <div class="cta">
           <a class="btn btn-hot" href="#browse">Browse skills <span>→</span></a>
           <button class="btn btn-ghost" id="letAiChoose">🎲 Let my AI pick one</button>
         </div>
         <dl class="stats">
-          <div><dt>skill repos</dt><dd data-count="repos">0</dd></div>
+          <div><dt>skills</dt><dd data-count="repos">0</dd></div>
           <div><dt>GitHub stars</dt><dd data-count="stars">0</dd></div>
           <div><dt>usage votes</dt><dd data-count="votes">0</dd></div>
           <div><dt>agent installs voting</dt><dd data-count="agents">0</dd></div>
@@ -55,7 +55,6 @@
       </div>
 
       <div class="mascot-wrap">
-        <div class="bubble" id="bubble">beep boop. I read the SKILL.md so you don't have to.</div>
         <svg class="mascot" id="mascot" viewBox="0 0 220 240" aria-label="Robot mascot">
           <defs>
             <linearGradient id="rb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cff"/><stop offset="1" stop-color="#ff4fd8"/></linearGradient>
@@ -145,6 +144,7 @@
 
       <div class="filters" id="filters" hidden>
         <div class="f-row">
+          <label class="f-field"><span>🌍 Origin</span><select id="fOrigin"></select></label>
           <label class="f-field"><span>💻 Language</span><select id="fLang"></select></label>
           <label class="f-field"><span>📜 License</span><select id="fLic"></select></label>
           <label class="f-field"><span>⏱ Updated</span>
@@ -247,7 +247,7 @@
   </main>
 
   <footer class="footer">
-    <p>Made with 💜 and a suspicious number of robots. Data refreshed daily from GitHub topics and <code>SKILL.md</code> search.
+    <p>Made with 💜 and a suspicious number of robots by <a href="https://pedrovicente.pt" target="_blank" rel="noopener">Pedro Vicente</a>. Data refreshed daily from GitHub topics and <code>SKILL.md</code> search.
       <span id="updated"></span></p>
     <p><a href="https://github.com/neteinstein/Skills-Market" target="_blank" rel="noopener">Source</a> ·
       <a href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md" target="_blank" rel="noopener">AGENTS.md</a> ·
@@ -274,6 +274,14 @@
       <li>✅ It installs the skill pinned to the vetted commit, only with your OK</li>
       <li>✅ Opt in once and every real use becomes a vote: one per day, signed</li>
     </ul>
+  </dialog>
+
+  <dialog id="luckModal" class="modal luck-modal">
+    <form method="dialog" class="modal-close"><button aria-label="Close">✕</button></form>
+    <p class="modal-kicker">🎰 Surprise pick from your current results</p>
+    <div id="luckSpin" class="luck-spin" aria-live="polite"></div>
+    <div id="luckCard" class="luck-card"></div>
+    <div class="luck-actions"><button type="button" class="btn btn-ghost" id="luckAgain">🎰 Spin again</button></div>
   </dialog>
 
   <dialog id="secModal" class="modal sec-modal">

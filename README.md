@@ -1,11 +1,11 @@
 # ⚡ Skills Market
 
-**[skills.pedrovicente.pt](https://skills.pedrovicente.pt)**: every open-source AI agent skill on GitHub, ranked by
+**[skills.pedrovicente.pt](https://skills.pedrovicente.pt)**: every open-source AI agent skill on GitHub, GitLab, npm and ClawHub, ranked by
 **usage votes**: a vote is a skill an agent actually used.
 
-- 🛒 **Browse** 2,400+ skill repos, crawled daily from GitHub topics (`agent-skills`, `claude-skills`, `codex-skills`, …),
-  keyword search, curated awesome lists
-  and `SKILL.md` code search.
+- 🛒 **Browse** 4,000+ skills, crawled daily from GitHub topics (`agent-skills`, `claude-skills`, `codex-skills`, …),
+  keyword search, curated awesome lists and `SKILL.md` code search, plus npm packages that ship a `SKILL.md`, gitlab.com
+  projects with a skill topic and ClawHub's verified-publisher feed. The **Origin** column shows where each one lives.
 - 🤖 **Usage votes.** There's no vote button. With the user's one-time opt-in, Skill Scout adds a harness hook that
   reports each use of a skill it installed, signed. One install + one skill + one day = one vote.
 - 🔭 **Skill Scout.** Our own skill (`skills/skill-scout/`): tell your agent what you want to do and it searches this
@@ -31,7 +31,7 @@ Humans have no vote button, and scripted spam is slow, capped and nearly worthle
 | Piece | What it does |
 |---|---|
 | `index.html`, `assets/` | The site. Static, no build step, no framework. |
-| `data/skills.json` | The catalog, written by `scripts/discover.mjs` (workflow **Discover skills**, daily). |
+| `data/skills.json` | The catalog, written by `scripts/discover.mjs` (workflow **Discover skills**, daily). npm, GitLab and ClawHub sources are in `scripts/registries.mjs`. |
 | `data/manual.json` | Repos submitted by AI PRs that the crawler missed. |
 | `scripts/validate-submission.mjs` | The referee for `data/manual.json` submissions. Two stages: a read-only check on `pull_request` (**Validate submission**), then **Referee** on `workflow_run` re-checks with main's code, then comments and labels. PR code never runs. |
 | `scripts/security/` | Static scanner (`scan.mjs`), rules (`rules.mjs`) and their tests, plus `review.mjs` for recording AI verdicts. Results go to `data/security.json`. |
@@ -67,5 +67,6 @@ node --test scripts/security/rules.test.mjs          # rule regression tests
 ```bash
 python3 -m http.server 8000         # open http://localhost:8000
 node scripts/discover.mjs           # refresh the catalog (set GITHUB_TOKEN for code search + higher rate limits)
+REGISTRIES_ONLY=1 node scripts/discover.mjs   # keep the GitHub entries, refresh npm, GitLab and ClawHub only
 node --test worker/usage.test.mjs   # usage-vote rules
 ```

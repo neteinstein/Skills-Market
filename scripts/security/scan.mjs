@@ -6,12 +6,13 @@
 //   node scripts/security/scan.mjs --stale 30 [--limit N]         re-scan repos not validated in 30+ days
 //   node scripts/security/scan.mjs --report --stale 30            only print what is stale (no network)
 //
-// Results go to data/security.json. Files come from jsDelivr (no GitHub rate limits); the GitHub tarball is the
-// fallback for repos jsDelivr won't serve (over 50 MB).
+// Results go to data/security.json. GitHub files come from jsDelivr (no GitHub rate limits); the GitHub tarball is the
+// fallback for repos jsDelivr won't serve (over 50 MB). npm packages come from jsDelivr pinned to the version, GitLab
+// projects from the GitLab API pinned to the commit. ClawHub-hosted skills are not scanned here.
 import { readFile, writeFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { RULES_VERSION, BINARY_EXT, MD_EXT, CODE_EXT, scanText } from "./rules.mjs";
+import { RULES_VERSION, BINARY_EXT, MD_EXT, CODE_EXT, TEST_FILE, scanText } from "./rules.mjs";
 
 const SECURITY_FILE = "data/security.json";
 const MAX_FILES = 300;
@@ -36,14 +37,97 @@ async function get(url, opts = {}, tries = 3) {
 
 /* ---------------- file sources ---------------- */
 
-// Latest commit + default branch over git's smart-HTTP protocol (no GitHub API rate limits).
+// Catalog ids: "owner/repo" is GitHub; "npm:<package>", "gitlab:<group/project>" and "clawhub:<…>" are other origins.
+export function originOf(id) {
+  const m = /^(npm|gitlab|clawhub):(.+)$/.exec(id);
+  return m ? { origin: m[1], name: m[2] } : { origin: "github", name: id };
+}
+
+// GitLab's unauthenticated API rate-limits per IP. Short waits are retried; a long one means the hourly allowance is
+// spent, so the scan gives up and the project stays unscanned for the next run. GITLAB_TOKEN (read_api) raises the limit.
+const GL_HEADERS = process.env.GITLAB_TOKEN ? { "PRIVATE-TOKEN": process.env.GITLAB_TOKEN } : {};
+export const RATE_LIMITED = "rate limited by GitLab; try again later";
+async function gitlab(url) {
+  for (let i = 0; ; i++) {
+    const res = await get(url, { headers: GL_HEADERS });
+    if (res.status !== 429) return res;
+    const wait = Number(res.headers.get("retry-after")) * 1000 || 10000 * (i + 1);
+    if (wait > 90000 || i >= 4) throw new Error(RATE_LIMITED);
+    await sleep(wait);
+  }
+}
+const glProject = (name) => `https://gitlab.com/api/v4/projects/${encodeURIComponent(name)}`;
+
+// The exact version a scan pins to: a git commit, or an npm version.
 export async function resolveHead(id) {
+  const { origin, name } = originOf(id);
+  if (origin === "npm") {
+    const res = await get(`https://registry.npmjs.org/${name.replace("/", "%2f")}/latest`);
+    if (!res.ok) throw new Error(`package not reachable (${res.status})`);
+    const { version } = await res.json();
+    return { commit: version, branch: "latest" };
+  }
+  if (origin === "gitlab") {
+    const res = await gitlab(glProject(name));
+    if (!res.ok) throw new Error(`project not reachable (${res.status})`);
+    const { default_branch: branch } = await res.json();
+    if (!branch) throw new Error("empty repo or no HEAD");
+    const b = await gitlab(`${glProject(name)}/repository/branches/${encodeURIComponent(branch)}`);
+    if (!b.ok) throw new Error(`branch not reachable (${b.status})`);
+    return { commit: (await b.json()).commit.id, branch };
+  }
+  if (origin === "clawhub") throw new Error("hosted on ClawHub, which runs its own scan; not mirrored here");
+  return githubHead(id);
+}
+
+// Latest commit + default branch over git's smart-HTTP protocol (no GitHub API rate limits).
+async function githubHead(id) {
   const res = await get(`https://github.com/${id}.git/info/refs?service=git-upload-pack`);
   if (!res.ok) throw new Error(`repo not reachable (${res.status})`);
   const text = await res.text();
   const m = /([0-9a-f]{40}) HEAD\0[^\n]*?symref=HEAD:refs\/heads\/(\S+)/.exec(text);
   if (!m) throw new Error("empty repo or no HEAD");
   return { commit: m[1], branch: m[2] };
+}
+
+// npm: the published package's file list and contents from jsDelivr, pinned to the version.
+async function npmSource(name, head) {
+  const res = await get(`https://data.jsdelivr.com/v1/packages/npm/${name}@${head.commit}?structure=flat`);
+  if (!res.ok) throw new Error(`jsdelivr ${res.status}`);
+  const data = await res.json();
+  const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
+  return {
+    via: "jsdelivr-npm",
+    files: (data.files || []).map((f) => ({ path: f.name.replace(/^\//, ""), size: f.size })),
+    read: async (p) => {
+      const r = await get(`https://cdn.jsdelivr.net/npm/${name}@${head.commit}/${enc(p)}`);
+      if (!r.ok) throw new Error(`file ${r.status}`);
+      return r.text();
+    },
+  };
+}
+
+// GitLab: repository tree and raw files over the API, pinned to the commit. The tree has no sizes, so files are
+// capped by length after reading.
+async function gitlabSource(name, head) {
+  const files = [];
+  for (let page = 1; page <= 20; page++) {
+    const res = await gitlab(`${glProject(name)}/repository/tree?recursive=true&per_page=100&page=${page}&ref=${head.commit}`);
+    if (!res.ok) throw new Error(`gitlab tree ${res.status}`);
+    for (const f of await res.json()) if (f.type === "blob") files.push({ path: f.path, size: 1 });
+    if (!res.headers.get("x-next-page")) break;
+  }
+  return {
+    via: "gitlab-api",
+    files,
+    read: async (p) => {
+      const r = await gitlab(`${glProject(name)}/repository/files/${encodeURIComponent(p)}/raw?ref=${head.commit}`);
+      if (!r.ok) throw new Error(`file ${r.status}`);
+      const text = await r.text();
+      if (text.length > MAX_FILE_BYTES) throw new Error("file too large");
+      return text;
+    },
+  };
 }
 
 // File list from jsDelivr pinned to the exact commit; contents from raw.githubusercontent.com at that commit.
@@ -115,24 +199,26 @@ export function pickFiles(files) {
   const skillRoots = files
     .filter((f) => /(^|\/)skill\.md$/i.test(f.path))
     .map((f) => f.path.replace(/(^|\/)[^/]*$/, "$1"))
-    .filter((d) => !/(^|\/)(node_modules|vendor|\.git)\//.test(d));
+    .filter((d) => !/(^|\/)(node_modules|vendor|\.git)\//.test(d) && !TEST_FILE.test(d));
   const inSkill = (p) => skillRoots.some((r) => r === "" ? !p.includes("/") : p.startsWith(r));
   const isAgentConfig = (p) => /^(\.claude|\.claude-plugin|\.codex|\.cursor|\.gemini|hooks|\.agents)\//.test(p);
   const isRootScript = (p) => !p.includes("/") || /^(scripts|bin)\/[^/]+$/.test(p);
   const relevant = (p) => MD_EXT.test(p) || CODE_EXT.test(p);
 
-  const picked = [], binaries = [];
+  const picked = [], binaries = [], tests = [];
   for (const f of files) {
     if (/(^|\/)(node_modules|\.git|vendor|dist|build|__pycache__)\//.test(f.path)) continue;
     const scope = inSkill(f.path) || isAgentConfig(f.path) || (isRootScript(f.path) && !/^(readme|changelog|license|contributing|code_of_conduct)/i.test(f.path));
     if (!scope) continue;
+    // Test files are left out unless a SKILL.md names them (checked in scanRepo).
+    if (TEST_FILE.test(f.path)) { if (relevant(f.path) && f.size <= MAX_FILE_BYTES) tests.push(f); continue; }
     if (BINARY_EXT.test(f.path)) binaries.push(f.path);
     else if (relevant(f.path) && f.size <= MAX_FILE_BYTES) picked.push(f);
   }
   // SKILL.md files first, then scripts, then everything else.
   const rank = (p) => (/skill\.md$/i.test(p) ? 0 : CODE_EXT.test(p) ? 1 : 2);
   picked.sort((a, b) => rank(a.path) - rank(b.path) || a.size - b.size);
-  return { picked, binaries, skills: skillRoots.length };
+  return { picked, binaries, tests, skills: skillRoots.length };
 }
 
 export async function scanRepo(id) {
@@ -145,9 +231,12 @@ export async function scanRepo(id) {
     return fail(e.message);
   }
   let src = null, errors = [];
-  for (const source of (process.env.SCAN_SOURCES || "jsdelivr,tarball").split(",")) {
+  const { origin, name } = originOf(id);
+  const sources = origin === "npm" ? ["npm"] : origin === "gitlab" ? ["gitlab"] : (process.env.SCAN_SOURCES || "jsdelivr,tarball").split(",");
+  const open = { npm: () => npmSource(name, head), gitlab: () => gitlabSource(name, head), tarball: () => tarballSource(id, head), jsdelivr: () => jsdelivrSource(id, head) };
+  for (const source of sources) {
     try {
-      src = await (source === "tarball" ? tarballSource : jsdelivrSource)(id, head);
+      src = await open[source]();
       break;
     } catch (e) {
       errors.push(e.message);
@@ -155,25 +244,34 @@ export async function scanRepo(id) {
   }
   if (!src) return { ...fail(errors.join("; ")), commit: head.commit, branch: head.branch };
 
-  const { picked, binaries, skills } = pickFiles(src.files);
+  const { picked, binaries, tests, skills } = pickFiles(src.files);
   const findings = binaries.slice(0, 5).map((file) => ({ rule: "bundled-binary", severity: "medium", file, line: 0, excerpt: "Executable or binary file shipped inside a skill" }));
   let total = 0, scanned = 0, partial = picked.length > MAX_FILES;
-  const queue = picked.slice(0, MAX_FILES);
-  await Promise.all(
-    Array.from({ length: 6 }, async () => {
-      while (queue.length) {
-        const f = queue.shift();
-        if (total + f.size > MAX_TOTAL_BYTES) { partial = true; continue; }
-        total += f.size;
-        try {
-          findings.push(...scanText(f.path, await src.read(f.path)));
-          scanned++;
-        } catch {
-          partial = true;
+  const skillDocs = [];
+  const scanAll = (list) => {
+    const queue = [...list];
+    return Promise.all(
+      Array.from({ length: 6 }, async () => {
+        while (queue.length) {
+          const f = queue.shift();
+          if (total + f.size > MAX_TOTAL_BYTES) { partial = true; continue; }
+          total += f.size;
+          try {
+            const text = await src.read(f.path);
+            if (/(^|\/)skill\.md$/i.test(f.path)) skillDocs.push(text);
+            findings.push(...scanText(f.path, text));
+            scanned++;
+          } catch {
+            partial = true;
+          }
         }
-      }
-    }),
-  );
+      }),
+    );
+  };
+  await scanAll(picked.slice(0, MAX_FILES));
+  // A test file that a SKILL.md tells the agent about is part of the skill: scan it like any other script.
+  const named = tests.filter((f) => skillDocs.some((d) => d.includes(f.path.split("/").pop())));
+  await scanAll(named);
 
   const order = { high: 0, medium: 1 };
   findings.sort((a, b) => order[a.severity] - order[b.severity] || a.file.localeCompare(b.file));
@@ -187,6 +285,7 @@ export async function scanRepo(id) {
     commit: head.commit,
     skills_found: skills,
     files_scanned: scanned,
+    ...(tests.length > named.length ? { tests_skipped: tests.length - named.length } : {}),
     ...(partial ? { partial: true } : {}),
     findings: findings.slice(0, 25),
     ms: Date.now() - started,
@@ -232,7 +331,8 @@ async function main() {
   const concurrency = Number(val("--concurrency", 6));
 
   const db = await loadSecurity();
-  const catalog = JSON.parse(await readFile("data/skills.json", "utf8")).skills.map((s) => s.id);
+  // ClawHub-hosted skills are scanned by ClawHub itself; its API is off-limits to crawlers, so they are skipped here.
+  const catalog = JSON.parse(await readFile("data/skills.json", "utf8")).skills.map((s) => s.id).filter((id) => !id.startsWith("clawhub:"));
 
   if (flag("--report")) {
     const { never, old } = staleness(db, catalog, staleDays || 30);
@@ -261,6 +361,8 @@ async function main() {
         const id = queue.shift();
         const key = id.toLowerCase();
         const res = await scanRepo(id).catch((e) => ({ status: "error", error: e.message, validated_at: new Date().toISOString(), method: `static-v${RULES_VERSION}` }));
+        // Rate-limited isn't a result: leave the entry as it was so the next run picks it up.
+        if (res.error?.includes(RATE_LIMITED)) { tally.deferred = (tally.deferred || 0) + 1; continue; }
         // Keep a prior AI review only if the files haven't changed since.
         const prev = db.repos[key];
         if (prev?.ai_review && prev.commit && prev.commit === res.commit) res.ai_review = prev.ai_review;
