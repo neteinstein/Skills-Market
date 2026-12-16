@@ -991,11 +991,70 @@ $("#luckModal").addEventListener("click", (e) => {
 });
 
 /* ---------------- mascot ---------------- */
-$("#mascot").addEventListener("click", () => {
+let audioCtx = null;
+const tone = (t0, { type = "square", from, to = from, dur = 0.15, vol = 0.12 }) => {
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(from, t0);
+  o.frequency.exponentialRampToValueAtTime(to, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t0); o.stop(t0 + dur + 0.02);
+};
+/* each sound: what the bubble says and a little synth recipe (offset in seconds, tone) */
+const ROBOT_SOUNDS = [
+  { say: "Beep!", notes: [[0, { from: 880, dur: 0.14 }]] },
+  { say: "Boop!", notes: [[0, { type: "sine", from: 330, to: 220, dur: 0.22, vol: 0.25 }]] },
+  { say: "Beep boop!", notes: [[0, { from: 900, dur: 0.12 }], [0.16, { type: "sine", from: 300, to: 200, dur: 0.2, vol: 0.25 }]] },
+  { say: "Ups! 😅", notes: [[0, { type: "triangle", from: 300, to: 1200, dur: 0.12, vol: 0.2 }], [0.13, { type: "triangle", from: 1100, to: 180, dur: 0.3, vol: 0.2 }]] },
+  { say: "Bzzzt ⚡", notes: [[0, { type: "sawtooth", from: 90, to: 70, dur: 0.35, vol: 0.1 }]] },
+  { say: "Wheee!", notes: [[0, { type: "sine", from: 400, to: 1600, dur: 0.45, vol: 0.2 }]] },
+  { say: "Blip blip blip", notes: [0, 0.09, 0.18].map((d, i) => [d, { from: 1000 + i * 250, dur: 0.06, vol: 0.1 }]) },
+  { say: "Does not compute 🤯", notes: [[0, { from: 600, dur: 0.1 }], [0.12, { from: 450, dur: 0.1 }], [0.24, { from: 300, to: 120, dur: 0.35 }]] },
+  { say: "Hehe, that tickles!", notes: [0, 0.07, 0.14, 0.21].map((d, i) => [d, { type: "triangle", from: i % 2 ? 900 : 1300, dur: 0.06, vol: 0.18 }]) },
+  { say: "Brrr-rrr-rrr", notes: [[0, { type: "square", from: 140, to: 60, dur: 0.4, vol: 0.08 }]] },
+  { say: "Oh no, my bolts!", notes: [[0, { type: "sine", from: 700, to: 350, dur: 0.25, vol: 0.2 }], [0.27, { type: "sine", from: 350, to: 175, dur: 0.3, vol: 0.2 }]] },
+  { say: "Boing! 🌀", notes: [[0, { type: "sine", from: 150, to: 600, dur: 0.12, vol: 0.25 }], [0.12, { type: "sine", from: 600, to: 200, dur: 0.25, vol: 0.2 }]] },
+];
+let robotClicks = 0, robotClickTimer = null, lastSound = -1;
+const robotTalk = () => {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch { audioCtx = null; }
+  let i;
+  do i = Math.floor(Math.random() * ROBOT_SOUNDS.length); while (i === lastSound);
+  lastSound = i;
+  const snd = ROBOT_SOUNDS[i];
+  if (audioCtx) snd.notes.forEach(([d, n]) => tone(audioCtx.currentTime + d, n));
+  const wrap = $("#mascotBubbles");
+  const b = document.createElement("div");
+  b.className = "robot-bubble";
+  b.textContent = snd.say;
+  b.style.setProperty("--x", `${Math.round(Math.random() * 50 - 25)}%`);
+  b.style.setProperty("--tilt", `${Math.round(Math.random() * 14 - 7)}deg`);
+  /* older bubbles drift up so a quick burst stacks instead of overlapping */
+  [...wrap.children].forEach((o) => o.style.setProperty("--lift", `${(parseInt(o.style.getPropertyValue("--lift")) || 0) - 52}px`));
+  wrap.append(b);
+  while (wrap.children.length > 3) wrap.firstElementChild.remove();
+  setTimeout(() => b.remove(), 1800);
+};
+const pokeRobot = () => {
   const m = $("#mascot");
   m.classList.remove("happy");
   void m.offsetWidth;
   m.classList.add("happy");
+  /* first poke just spins; quick follow-up pokes (2+) make it talk */
+  robotClicks++;
+  clearTimeout(robotClickTimer);
+  robotClickTimer = setTimeout(() => { robotClicks = 0; }, 1500);
+  if (robotClicks >= 2) robotTalk();
+};
+$("#mascot").addEventListener("click", pokeRobot);
+$("#mascot").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pokeRobot(); }
 });
 document.addEventListener("pointermove", (e) => {
   document.querySelectorAll(".mascot .pupil").forEach((p) => {
