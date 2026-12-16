@@ -28,6 +28,7 @@
       <a href="#podium">Leaderboard</a>
       <a href="#browse">Browse</a>
       <a href="#how">How voting works</a>
+      <a href="#faq">FAQ</a>
       <a href="https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md" target="_blank" rel="noopener">AGENTS.md</a>
       <a class="gh" href="https://github.com/neteinstein/Skills-Market" target="_blank" rel="noopener" aria-label="GitHub repository">
         <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -90,7 +91,8 @@
           every repo here, reads the best matches, checks their security scan, and recommends one with the reasons.</p>
         <ul class="scout-points">
           <li><b>🎯</b><span>Ranks by fit first, stars second, and prefers skills made for <em>your</em> agent</span></li>
-          <li><b>🛡️</b><span>Skips 🚨 suspicious repos and shows any ⚠️ findings before you decide</span></li>
+          <li><b>🛡️</b><span>Suggests ✅ clean skills first, warns you before using any ⚠️ one, and hides 🚨 suspicious repos unless you ask for them</span></li>
+          <li><b>🪶</b><span>Light on tokens: it searches individual skills, then reads only the one <code>SKILL.md</code> it picks</span></li>
           <li><b>📌</b><span>Installs only the skill folder you picked, pinned to the commit it vetted, after you say yes</span></li>
         </ul>
         <div class="scout-install">
@@ -244,6 +246,69 @@
         </div>
       </div>
     </section>
+
+    <section id="faq" class="section faq">
+      <h2 class="section-title"><span>❓</span> FAQ</h2>
+      <p class="section-sub">How Skill Scout finds the right skill without burning your agent's tokens, and how a match is scored.</p>
+      <div class="faq-list">
+        <details>
+          <summary>Why does finding a skill cost tokens at all?</summary>
+          <p>An agent pays for everything it reads. The expensive part was never the search: it was <b>vetting</b>. Many repos hold
+            dozens or hundreds of skills, so an agent used to list each candidate repo, guess which <code>SKILL.md</code> fit, read
+            several of them and skim their scripts, for two or three repos. That's easily 10–30k tokens before you get an answer.</p>
+        </details>
+        <details>
+          <summary>How does Skill Scout spare tokens?</summary>
+          <ul>
+            <li>🗂️ <b>A per-skill index.</b> When the security scan reads a repo, it also records every <code>SKILL.md</code>: its folder,
+              name, description, size and whether scripts sit beside it. Search results name the exact skill, not just the repo.</li>
+            <li>🔎 <b>One search, several phrasings.</b> <code>scout.mjs "pdf reports; invoice pdf"</code> runs both and merges them, instead of
+              one call per phrasing.</li>
+            <li>🎯 <b>A confidence hint.</b> Each search says whether there's a <em>clear pick</em> (vet only #1), a <em>close race</em> (compare
+              the top 2–3 by description) or a <em>weak match</em> (try one other phrasing, then stop).</li>
+            <li>📌 <b>One file, pinned.</b> <code>scout.mjs --detail owner/repo:path</code> lists the skill's files and gives a URL pinned to the
+              vetted commit. The agent reads that one <code>SKILL.md</code>; no listing, no cloning.</li>
+            <li>🤖 <b>Shared reviews.</b> If an AI review already cleared a repo's scan findings for this commit, the next agent doesn't
+              re-read the scripts.</li>
+            <li>🪶 <b>A lean skill.</b> Skill Scout's own <code>SKILL.md</code> keeps install and usage-vote details in separate files it reads only
+              when you say “install”. Results are a few short lines each.</li>
+            <li>🌐 <b>No giant downloads in context.</b> Agents without Node call <code>/api/search?q=…&amp;format=text</code> and get the same
+              short answer, instead of reading megabytes of JSON.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>How is a match scored?</summary>
+          <p>Every skill is a document, and so is every repo. Your query is split into words (stop words dropped, simple stemming so
+            “testing” matches “tests”), plus a small synonym list at lower weight (“slides” also looks for “pptx”).</p>
+          <ol>
+            <li><b>BM25 relevance.</b> The classic search-engine formula: rare words count more than common ones, and a short description
+              that matches beats a long one that mentions everything. Field weights: the skill's name ×4 and description ×2; the repo's
+              name ×4, topics ×2.5, description ×2. A skill adds half of its repo's score.</li>
+            <li><b>Coverage.</b> Matching all your words beats matching one word many times. Synonyms count half.</li>
+            <li><b>Small boosts.</b> The exact phrase in the description (+25%), a skill named exactly after your word, like <code>pptx</code>
+              (+30%). Translated copies are demoted for English queries.</li>
+            <li><b>Tie-breakers, not drivers.</b> Popularity (stars, or npm downloads) and usage votes add a logarithmic nudge, so a
+              famous repo can't win on fame alone.</li>
+            <li><b>Your agent.</b> Skills made for a different AI drop to about a third, unless they're universal.</li>
+            <li><b>Security.</b> ✅ clean skills rank first. ⚠️ review, ⏳ not validated and unscanned ones rank lower and come with a
+              “warn the user before using” note. 🚨 suspicious repos are hidden unless you turn on
+              <code>--include-suspicious</code>, and even then the agent must warn you and ask before it uses one.</li>
+          </ol>
+          <p>Results are grouped by repo: each shows its best-matching skill and how many others in that repo also matched.</p>
+        </details>
+        <details>
+          <summary>Where does the data come from, and how fresh is it?</summary>
+          <p>The catalog is crawled daily. New repos are security-scanned when they join, and the scan writes the per-skill index at the
+            same commit, so a search result, its scan and the file your agent reads all point to the same code. The site, the
+            <code>/api/search</code> endpoint and <code>scout.mjs</code> all use one file, <code>data/search.json</code>.</p>
+        </details>
+        <details>
+          <summary>Can I see a repo's skills without opening it?</summary>
+          <p>Yes: click any card or table row. The detail view lists every indexed skill with its folder, description and size, links
+            each <code>SKILL.md</code> at the scanned commit, and has a 🔭 button that asks your agent to vet that one skill.</p>
+        </details>
+      </div>
+    </section>
   </main>
 
   <footer class="footer">
@@ -282,6 +347,11 @@
     <div id="luckSpin" class="luck-spin" aria-live="polite"></div>
     <div id="luckCard" class="luck-card"></div>
     <div class="luck-actions"><button type="button" class="btn btn-ghost" id="luckAgain">🎰 Spin again</button></div>
+  </dialog>
+
+  <dialog id="detailModal" class="modal detail-modal" aria-label="Repo details">
+    <form method="dialog" class="modal-close"><button aria-label="Close">✕</button></form>
+    <div id="detailBody"></div>
   </dialog>
 
   <dialog id="secModal" class="modal sec-modal">

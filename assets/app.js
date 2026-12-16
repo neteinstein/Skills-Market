@@ -173,6 +173,7 @@ async function load() {
   buildFilters();
   apply();
   scoutDemo();
+  openFromHash();
 }
 
 /* ---------------- hero counters ---------------- */
@@ -490,7 +491,7 @@ function renderTable(rows) {
     const x = s.sec;
     return `<tr>
       <td class="muted">${i + 1}</td>
-      <td class="t-skill">${avatar(s, 48)}<div><a href="${esc(s.url)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
+      <td class="t-skill">${avatar(s, 48)}<div><a href="${esc(s.url)}" target="_blank" rel="noopener" data-detail="${esc(s.id)}"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
       <td class="t-origin">${originBadge(s)}</td>
       <td>${aiBadge(s)}</td>
       <td class="t-cat" aria-label="${esc(s.category)}">${esc(s.category.split(" ")[0])}</td>
@@ -517,7 +518,12 @@ $("#tbody").addEventListener("click", (e) => {
   const v = e.target.closest("[data-vote]");
   if (v) return openVote(v.dataset.vote);
   const sb = e.target.closest("[data-sec]");
-  if (sb) openSec(sb.dataset.sec);
+  if (sb) return openSec(sb.dataset.sec);
+  if (detailClick(e)) return;
+  // Anywhere else on a row (not a link or button) opens the repo's detail view.
+  const tr = e.target.closest("tr");
+  const a = tr?.querySelector("[data-detail]");
+  if (a && !e.target.closest("a, button, input")) openDetail(a.dataset.detail);
 });
 document.querySelectorAll("[data-view]").forEach((b) =>
   b.addEventListener("click", () => {
@@ -597,6 +603,132 @@ $("#secModal").addEventListener("click", (e) => {
   if (e.target === $("#secModal")) $("#secModal").close();
 });
 
+/* ---------------- repo detail view ---------------- */
+// Everything about one repo in one place: its skills (from the per-skill index), security, popularity and links,
+// so nobody has to open each repo to see what's inside.
+const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
+function fileLink(s, commit, file) {
+  if (s.origin === "clawhub") return s.url;
+  if (s.origin === "npm") return `https://cdn.jsdelivr.net/npm/${bareId(s)}@${commit || s.version || "latest"}/${enc(file)}`;
+  if (s.origin === "gitlab") return `${s.url}/-/blob/${commit || s.default_branch || "HEAD"}/${enc(file)}`;
+  return `https://github.com/${s.id}/blob/${commit || s.default_branch || "HEAD"}/${enc(file)}`;
+}
+let searchRows = null;
+const skillCache = new Map();
+const skName = (k) => k.name || k.path.split("/").pop() || "(root)";
+async function repoSkills(s) {
+  if (skillCache.has(s.id)) return skillCache.get(s.id);
+  let out = null;
+  try {
+    const r = await fetch(`/api/search?detail=${encodeURIComponent(s.id)}&limit=300`);
+    const d = r.ok ? await r.json() : null;
+    if (d?.skills) out = { total: d.skills_total, skills: d.skills, commit: d.commit };
+    else if (d?.skill?.name) out = { total: 1, skills: [d.skill], commit: d.commit, files: d.skill.file_list };
+  } catch {}
+  if (!out) {
+    // No API (local dev, or before the Worker is deployed): the same data from the static index, loaded once.
+    searchRows ||= fetch("data/search.json").then((r) => (r.ok ? r.json() : { rows: [] })).then((j) => new Map(j.rows.map((x) => [x.id.toLowerCase(), x]))).catch(() => new Map());
+    const row = (await searchRows).get(s.id.toLowerCase());
+    out = { total: row?.skn || row?.sk?.length || 0, commit: row?.skc || row?.cm || null, dropped: row?.skd || 0,
+      skills: (row?.sk || []).map((k) => ({ path: (row.skp || "") + k[0], name: k[1] || null, description: k[2] || null, tokens: k[3] || null, files: k[4], scripts: !!k[5], file: k[6] })) };
+  }
+  skillCache.set(s.id, out);
+  return out;
+}
+function detailClick(e) {
+  const a = e.target.closest("[data-detail]");
+  // Ctrl/Cmd/middle-click still opens the repo itself in a new tab.
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return false;
+  e.preventDefault();
+  openDetail(a.dataset.detail);
+  return true;
+}
+const SKILL_PAGE = 60;
+async function openDetail(id) {
+  const s = state.skills.find((k) => k.id === id);
+  if (!s) return;
+  const x = s.sec, m = SEC[x.status] || SEC.pending;
+  const r = x.r;
+  const warn = x.status === "pass" ? ""
+    : x.status === "fail" ? `<p class="d-warn d-fail">🚨 The scan found high-severity patterns. Skill Scout hides this repo unless you ask for suspicious results. Read the security report before going anywhere near it.</p>`
+    : `<p class="d-warn">${x.status === "warn" ? "⚠️ The scan flagged findings to review." : x.status === "hosted" ? "🦞 Hosted on ClawHub: not scanned here." : "⏳ Not security-validated yet."} Your agent will warn you before using it.</p>`;
+  $("#detailBody").innerHTML = `
+    <div class="d-head">${avatar(s, 64)}
+      <div><p class="modal-kicker">${esc(s.owner || "")} ${originBadge(s)}</p>
+        <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.name)}</a></h3></div></div>
+    <p class="d-desc">${esc(s.description) || "<i>No description.</i>"}</p>
+    <div class="aud-row">${aiBadge(s)}<span class="cat">${esc(s.category || "")}</span></div>
+    <dl class="sec-meta d-meta">
+      <div><dt>Popularity</dt><dd>${metric(s)}</dd></div>
+      <div><dt>Usage votes</dt><dd>${s.votes}</dd></div>
+      <div><dt>Last push</dt><dd>${s.pushed_at ? ago(s.pushed_at) : "n/a"}</dd></div>
+      <div><dt>Security</dt><dd><button class="sec sec-${x.status}" data-sec="${esc(s.id)}">${m.icon} ${m.label}</button>${x.at ? ` <small class="muted">${fmtDate(x.at)}</small>` : ""}</dd></div>
+    </dl>
+    ${warn}
+    ${s.topics.length ? `<div class="tags">${s.topics.slice(0, 10).map((t) => `<span class="tag-btn">#${esc(t)}</span>`).join("")}</div>` : ""}
+    <h4 class="d-skills-h">Skills in this repo <span id="dCount" class="muted"></span></h4>
+    <input id="dFilter" class="d-filter" type="search" placeholder="Filter skills by name or description…" hidden>
+    <ul id="dSkills" class="d-skills"><li class="muted">Loading the skill index…</li></ul>
+    <div class="d-actions">
+      <button class="btn vote-btn" data-vote="${esc(s.id)}">🔭 Use with my AI</button>
+      <a class="btn btn-ghost" href="${esc(s.url)}" target="_blank" rel="noopener">Open ${esc(ORIGINS[s.origin]?.label || "repo")} ↗</a>
+    </div>`;
+  const dlg = $("#detailModal");
+  if (!dlg.open) dlg.showModal();
+  history.replaceState(null, "", `${location.search}#repo=${encodeURIComponent(s.id)}`);
+  const info = await repoSkills(s);
+  if ($("#detailBody [data-sec]")?.dataset.sec !== s.id) return; // another repo was opened meanwhile
+  const commit = info.commit || r?.commit || null;
+  const row = (k) => {
+    const file = (k.path ? `${k.path}/` : "") + (k.file || "SKILL.md");
+    const tok = k.tokens ? `~${fmt(k.tokens)} tokens` : "";
+    return `<li data-q="${esc(`${skName(k)} ${k.path} ${k.description || ""}`.toLowerCase())}">
+      <div class="d-skill-top"><b>${esc(skName(k))}</b><code>${esc(k.path || "(root)")}</code></div>
+      ${k.description ? `<p>${esc(k.description)}</p>` : ""}
+      <div class="d-skill-meta">${tok ? `<span>📄 ${tok}</span>` : ""}${k.scripts ? "<span>⚙\uFE0F has scripts</span>" : ""}
+        ${s.origin === "clawhub" ? "" : `<a href="${esc(fileLink(s, commit, file))}" target="_blank" rel="noopener">SKILL.md ↗</a>`}
+        <button class="btn sm vote-btn" data-vote="${esc(s.id)}" data-path="${esc(k.path)}">🔭 Use this one</button></div>
+    </li>`;
+  };
+  const list = $("#dSkills");
+  if (!info.skills.length) {
+    list.innerHTML = `<li class="muted">${s.origin === "clawhub" ? "ClawHub skills aren't indexed here: open it on ClawHub." : "Not indexed yet: the skill list appears after the next scan."}</li>`;
+    $("#dCount").textContent = "";
+    return;
+  }
+  let shown = SKILL_PAGE;
+  const paint = () => {
+    const q = $("#dFilter").value.trim().toLowerCase();
+    const words = q.split(/\s+/).filter(Boolean);
+    const match = info.skills.filter((k) => !words.length || words.every((w) => `${skName(k)} ${k.path} ${k.description || ""}`.toLowerCase().includes(w)));
+    list.innerHTML = match.slice(0, shown).map(row).join("") +
+      (match.length > shown ? `<li><button class="btn btn-ghost sm" id="dMore">Show ${Math.min(SKILL_PAGE, match.length - shown)} more of ${match.length - shown}</button></li>` : "") +
+      (!match.length ? `<li class="muted">No skill matches “${esc(q)}”.</li>` : "");
+    $("#dCount").textContent = `(${words.length ? `${match.length} of ` : ""}${info.total}${info.total > info.skills.length ? `, ${info.skills.length} distinct listed` : ""})`;
+  };
+  $("#dFilter").hidden = info.skills.length < 6;
+  $("#dFilter").oninput = () => ((shown = SKILL_PAGE), paint());
+  list.onclick = (e) => {
+    if (e.target.id === "dMore") (shown += SKILL_PAGE), paint();
+  };
+  paint();
+}
+$("#detailModal").addEventListener("click", (e) => {
+  if (e.target === $("#detailModal")) return $("#detailModal").close();
+  const v = e.target.closest("[data-vote]");
+  if (v) return openVote(v.dataset.vote, v.dataset.path ?? null);
+  const sb = e.target.closest("[data-sec]");
+  if (sb) openSec(sb.dataset.sec);
+});
+$("#detailModal").addEventListener("close", () => {
+  if (location.hash.startsWith("#repo=")) history.replaceState(null, "", location.pathname + location.search);
+});
+function openFromHash() {
+  const m = /^#repo=(.+)$/.exec(location.hash);
+  if (m) openDetail(decodeURIComponent(m[1]));
+}
+addEventListener("hashchange", openFromHash);
+
 function card(s, i) {
   const tags = s.topics
     .slice(0, 4)
@@ -607,7 +739,7 @@ function card(s, i) {
       ${avatar(s, 88)}
       <div class="who">
         <div class="owner">${esc(s.owner)}</div>
-        <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></h3>
+        <h3><a href="${esc(s.url)}" target="_blank" rel="noopener" data-detail="${esc(s.id)}">${esc(s.name)}</a></h3>
       </div>
       <span class="rank">#${i + 1}</span>
     </div>
@@ -712,7 +844,12 @@ $("#grid").addEventListener("click", (e) => {
     toggleTopic(tg.dataset.topic);
     $("#filters").hidden = false;
     $("#browse").scrollIntoView({ behavior: "smooth" });
+    return;
   }
+  if (detailClick(e)) return;
+  // Anywhere else on a card (not a link, button or info icon) opens the repo's detail view.
+  const c = e.target.closest(".card[data-id]");
+  if (c && !e.target.closest("a, button, input")) openDetail(c.dataset.id);
 });
 
 /* surprise me: a slot-machine pick from the current results, shown in its own dialog so it's clear on any screen */
@@ -779,7 +916,7 @@ const AGENTS = [
 let modalState = { skill: null, agent: localStorage.getItem("sm-agent") || "claude" };
 const SCOUT = `https://github.com/${REPO}/tree/main/skills/skill-scout`;
 
-function prompt(skill) {
+function prompt(skill, path = null) {
   const setup = `Use the skill-scout skill (if you don't have it, install it from ${SCOUT} first and show me the files).`;
   const votes = `When you install, ask me once whether to turn on Skills Market usage votes, as its SKILL.md describes.`;
   if (!skill) {
@@ -791,6 +928,11 @@ function prompt(skill) {
     : s.origin === "npm" ? `the skill in the npm package ${bareId(s)} (${s.url})`
     : s.origin === "gitlab" ? `the skill repo ${s.url} on GitLab`
     : `the ClawHub skill ${s.url}`;
+  if (path != null) {
+    return `${setup} Vet the skill in the folder \`${path || "(repo root)"}\` of ${where} for me ` +
+      `(run scout.mjs --detail ${skill}:${path} for its files and pinned URLs), check its security report, ` +
+      `and install it pinned to the vetted commit if I agree. ${votes}`;
+  }
   return `${setup} Vet ${where} for me: pick the SKILL.md that fits my work, check its security report, ` +
     `and install it pinned to the vetted commit if I agree. ${votes}`;
 }
@@ -798,17 +940,18 @@ function prompt(skill) {
 function renderModal() {
   $("#tabs").innerHTML = AGENTS.map((a) => `<button class="tab ${a.id === modalState.agent ? "on" : ""}" data-agent="${a.id}" role="tab">${a.label}</button>`).join("");
   const a = AGENTS.find((x) => x.id === modalState.agent) || AGENTS[0];
-  const p = prompt(modalState.skill).replace(/'/g, "");
+  const p = prompt(modalState.skill, modalState.path).replace(/'/g, "");
   $("#cmd").textContent = a.wrap(p);
   $("#mNote").innerHTML = a.id === "any"
     ? "Paste this into Cursor, Copilot, Windsurf, Cline or any agent that can read the web and write files."
     : "Run this in the project where you want the skill. Your agent asks before installing anything.";
 }
 
-function openVote(skill) {
+function openVote(skill, path = null) {
   modalState.skill = skill;
+  modalState.path = path;
   $("#mKicker").textContent = skill ? "Have your agent vet and install" : "Let your agent browse and choose";
-  $("#mTitle").textContent = skill || "the skill that fits you best 🎲";
+  $("#mTitle").textContent = skill ? (path ? `${skill} › ${path || "(root)"}` : skill) : "the skill that fits you best 🎲";
   renderModal();
   $("#modal").showModal();
 }
@@ -854,8 +997,8 @@ function renderScout() {
   $("#scoutTabs").innerHTML = SCOUT_AGENTS.map(([id, label]) => `<button class="tab ${id === scoutAgent ? "on" : ""}" data-sagent="${id}">${label}</button>`).join("");
   const [, , dir] = SCOUT_AGENTS.find(([id]) => id === scoutAgent) || SCOUT_AGENTS[0];
   $("#scoutCmd").textContent = dir
-    ? `d=${dir}/skill-scout && mkdir -p "$d/scripts" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/SKILL.md -o "$d/SKILL.md" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/scripts/scout.mjs -o "$d/scripts/scout.mjs" \\\n  && curl -fsSL ${SITE}/skills/skill-scout/scripts/usage.mjs -o "$d/scripts/usage.mjs"`
-    : `Install the skill-scout skill for me from https://github.com/${REPO}/tree/main/skills/skill-scout: copy its SKILL.md, scripts/scout.mjs and scripts/usage.mjs into your user-wide skills folder. Show me the files before you write them, then confirm the skill loads.`;
+    ? `d=${dir}/skill-scout && mkdir -p "$d/scripts" "$d/references" \\\n  && for f in SKILL.md scripts/scout.mjs scripts/usage.mjs references/install.md references/usage.md; do \\\n       curl -fsSL "${SITE}/skills/skill-scout/$f" -o "$d/$f" || break; done`
+    : `Install the skill-scout skill for me from https://github.com/${REPO}/tree/main/skills/skill-scout: copy its SKILL.md, scripts/scout.mjs, scripts/usage.mjs, references/install.md and references/usage.md into your user-wide skills folder. Show me the files before you write them, then confirm the skill loads.`;
 }
 $("#scoutTabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-sagent]");

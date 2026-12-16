@@ -35,8 +35,11 @@ Humans have no vote button, and scripted spam is slow, capped and nearly worthle
 | `data/manual.json` | Repos submitted by AI PRs that the crawler missed. |
 | `scripts/validate-submission.mjs` | The referee for `data/manual.json` submissions. Two stages: a read-only check on `pull_request` (**Validate submission**), then **Referee** on `workflow_run` re-checks with main's code, then comments and labels. PR code never runs. |
 | `scripts/security/` | Static scanner (`scan.mjs`), rules (`rules.mjs`) and their tests, plus `review.mjs` for recording AI verdicts. Results go to `data/security.json`. |
-| `skills/skill-scout/` | The Skill Scout skill: `SKILL.md`, a dependency-free `scripts/scout.mjs` search and the `scripts/usage.mjs` usage-vote reporter. |
+| `data/skill-index.json` | Every `SKILL.md` in every scanned repo (folder, name, description, size), written by the scan at the scanned commit. `scripts/skill-index.mjs --missing` backfills. |
+| `data/search.json` | Catalog + scan + skill index in one compact file, built by `scripts/build-search.mjs`. Used by Skill Scout, the site's repo detail view and `/api/search`. |
+| `skills/skill-scout/` | The Skill Scout skill: `SKILL.md`, a dependency-free `scripts/scout.mjs` search (per-skill BM25 ranking, `--detail` for one skill's pinned files), the `scripts/usage.mjs` usage-vote reporter, and `references/` read only when installing. |
 | `worker/index.js` | Cloudflare Worker on `skills.pedrovicente.pt`. Serves an allowlist of files from this repo's `main` branch with edge caching, so merges go live in ~5 minutes with no redeploy. |
+| `/api/search` | Skill Scout's ranking for agents without Node: `?q=pdf reports;invoice pdf&ai=claude&format=text`, or `?detail=owner/repo:path`. Same code as `scout.mjs`. Parsing the index takes ~1 s of CPU per isolate, so it needs the Workers Paid plan's CPU limit. |
 | `worker/usage.js` | The usage-vote API on a D1 database (`skills-market-usage`): `/api/challenge`, `/api/install`, `/api/use`, `/api/usage.json`. Tests: `node --test worker/usage.test.mjs`. Needs the `USAGE_SECRET` Worker secret. |
 
 ### Settings
@@ -69,4 +72,7 @@ python3 -m http.server 8000         # open http://localhost:8000
 node scripts/discover.mjs           # refresh the catalog (set GITHUB_TOKEN for code search + higher rate limits)
 REGISTRIES_ONLY=1 node scripts/discover.mjs   # keep the GitHub entries, refresh npm, GitLab and ClawHub only
 node --test worker/usage.test.mjs   # usage-vote rules
+node --test scripts/search.test.mjs # skill index and search ranking
+node scripts/skill-index.mjs --missing && node scripts/build-search.mjs   # backfill the skill index, rebuild search.json
+SKILLS_MARKET_URL=http://localhost:8000 node skills/skill-scout/scripts/scout.mjs "pdf reports; invoice pdf" --ai claude
 ```
