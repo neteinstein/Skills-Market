@@ -609,6 +609,26 @@ const dock = (() => {
   };
 })();
 
+/* ---------------- video tour: portrait cut on phones ---------------- */
+(() => {
+  const v = document.getElementById("tourVideo");
+  if (!v) return;
+  const land = { src: v.getAttribute("src"), poster: v.getAttribute("poster") };
+  const port = { src: v.dataset.portrait, poster: v.dataset.portraitPoster };
+  const phone = matchMedia("(max-width: 640px) and (orientation: portrait)");
+  const pick = () => {
+    const want = phone.matches ? port : land;
+    if (v.getAttribute("src") === want.src) return;
+    if (!v.paused || v.currentTime > 0) return; // never swap a video someone is watching
+    v.poster = want.poster;
+    v.src = want.src;
+    v.classList.toggle("portrait", want === port);
+    v.load();
+  };
+  pick();
+  phone.addEventListener("change", pick);
+})();
+
 /* ---------------- info popovers ---------------- */
 document.addEventListener("click", (e) => {
   const b = e.target.closest(".info[data-info]");
