@@ -180,6 +180,9 @@ export function warningFor(r, skillPath = null) {
 const origin = (r) => r.o || "github";
 // Popularity on each origin's own scale: stars, or weekly downloads for npm (ClawHub's feed has no count).
 const pop = (r) => (origin(r) === "npm" ? (r.dl || 0) / 10 : r.st || 0);
+// Each usage vote counts as ¼ star and is summed with popularity into one rating. Interim weighting while votes are few:
+// revisit it once a lot of votes come in. Keep it in step with VOTE_STARS in assets/app.js.
+export const VOTE_STARS = 0.25;
 export const fitsAi = (r, ai) => !ai || r.au === "universal" || (r.tg || []).includes(ai);
 
 // queries: one string, or several phrasings (array, or a string split on ; or |). Returns ranked repos, each with its
@@ -207,9 +210,8 @@ export function search(corpus, queries, opts = {}) {
       if (opts.minStars && (r.st || 0) < opts.minStars) continue;
       if (r.sec === "fail" && !showSuspicious) { hidden.add(id); continue; }
       let score = best.s * (1 + 0.05 * Math.min(3, others.length));
-      score *= 1 + Math.log10(pop(r) + 1) / 8; // popularity as a tie-breaker, not the main signal
       const v = corpus.votes[id.toLowerCase()]?.votes || 0;
-      score *= 1 + Math.log2(v + 1) / 5; // agents actually using it
+      score *= 1 + Math.log10(pop(r) + v * VOTE_STARS + 1) / 8; // rating (popularity + votes) as a tie-breaker, not the main signal
       score *= SEC[r.sec] ?? 0.95;
       if (!fitsAi(r, ai)) score *= 0.35;
       const prev = repos.get(id);

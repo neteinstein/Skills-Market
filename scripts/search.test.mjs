@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseSkillDoc, describeSkills } from "./skill-index.mjs";
 import { commonPrefix, compactSkills } from "./build-search.mjs";
-import { buildCorpus, search, detail, toText, toJson, warningFor, parseQuery } from "../skills/skill-scout/scripts/scout.mjs";
+import { VOTE_STARS, buildCorpus, search, detail, toText, toJson, warningFor, parseQuery } from "../skills/skill-scout/scripts/scout.mjs";
 
 test("parseSkillDoc reads plain, quoted and folded frontmatter", () => {
   assert.deepEqual(parseSkillDoc("---\nname: pdf\ndescription: Make PDF reports.\n---\n# x"), { name: "pdf", description: "Make PDF reports." });
@@ -68,6 +68,20 @@ test("search ranks skills, prefers clean, hides suspicious unless asked", () => 
   const shown = search(c, "pptx slides", { limit: 5, includeSuspicious: true });
   assert.ok(shown.top.some((t) => t.row.id === "evil/pptx"));
   assert.match(toText(shown), /🚨 Before using: SUSPICIOUS/);
+});
+
+test("each usage vote counts as a quarter star in the rating", () => {
+  assert.equal(VOTE_STARS, 0.25);
+  const two = [
+    { id: "a/pdf", n: "pdf", d: "Make PDF reports.", st: 100, sec: "pass" },
+    { id: "b/pdf", n: "pdf", d: "Make PDF reports.", st: 60, sec: "pass" },
+  ];
+  const score = (votes) => Object.fromEntries(search(buildCorpus(two, votes), "pdf reports").top.map((t) => [t.row.id, t.score]));
+  // 160 votes = 40 stars: b/pdf ties a/pdf.
+  const tie = score({ "b/pdf": { votes: 160 } });
+  assert.ok(Math.abs(tie["a/pdf"] - tie["b/pdf"]) < 1e-9);
+  const more = score({ "b/pdf": { votes: 200 } });
+  assert.ok(more["b/pdf"] > more["a/pdf"]);
 });
 
 test("several phrasings merge, and warnings say what to tell the user", () => {

@@ -13,7 +13,7 @@ const ago = (d) => {
 const LANG = { Python: "#3572A5", TypeScript: "#3178c6", JavaScript: "#f1e05a", Shell: "#89e051", Go: "#00ADD8", Rust: "#dea584", HTML: "#e34c26", Swift: "#F05138", Ruby: "#701516", Java: "#b07219", Kotlin: "#A97BFF", "C#": "#178600", Jupyter: "#DA5B0B", Vue: "#41b883" };
 
 const STAR_STEPS = [0, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
-const DEFAULTS = { q: "", cat: "All", sort: "stars", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", origin: "", voted: false, ai: "", univ: true, sec: "", view: "grid" };
+const DEFAULTS = { q: "", cat: "All", sort: "rating", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", origin: "", voted: false, ai: "", univ: true, sec: "", view: "grid" };
 const SITE = "https://skills.pedrovicente.pt";
 
 /* ---------------- origins ---------------- */
@@ -35,6 +35,10 @@ function avatar(s, px) {
   if (s.avatar) return `<img src="${esc(s.avatar)}" alt="" loading="lazy" />`;
   return `<span class="ava o-${s.origin}" aria-hidden="true">${ORIGINS[s.origin].icon}</span>`;
 }
+// Rating = stars + usage votes, each vote worth ¼ star. Interim weighting while votes are few: revisit it once a lot of
+// votes come in. Keep it in step with VOTE_STARS in skills/skill-scout/scripts/scout.mjs.
+const VOTE_STARS = 0.25;
+const rating = (s) => (s.stars || 0) + s.votes * VOTE_STARS;
 // The popularity number each origin has: stars, weekly npm downloads, or none (ClawHub's feed has no counts).
 function metric(s) {
   if (s.origin === "npm") return `⬇ ${fmt(s.downloads || 0)}/wk`;
@@ -105,6 +109,7 @@ const INFO = {
     <li>⏳ New installs count only after 3 days of use on 2 different days</li>
     <li>🧱 Caps on new installs per network and on reports per install; no single network can supply over half a skill's votes</li>
     <li>🪝 Votes from a harness hook count 1, votes from a rules-file instruction count ½</li></ul>
+    <p>In the 🏆 rating each vote is worth ¼ of a GitHub star and is added to the stars.</p>
     <p class="fine">Shown: installs that used the skill in the last 90 days. Opt-in only, and no prompts, paths or IP addresses are stored.</p>`,
   origin: `<h4>🌍 Where a skill is published</h4>
     <ul><li>🐙 <b>GitHub</b>: repos found by topic, keyword search, curated lists and <code>SKILL.md</code> code search</li>
@@ -117,6 +122,7 @@ const INFO = {
     <p>Each place counts differently, so the number shown depends on where the skill is published:</p>
     <ul><li>🐙 🦊 GitHub and GitLab: stars</li><li>📦 npm: downloads in the last week</li>
     <li>🦞 ClawHub: no public count, so we show whether the publisher is verified</li></ul>
+    <p>The 🏆 rating, the default sort, adds usage votes to stars, each vote worth ¼ star.</p>
     <p class="fine">Sorting by stars puts npm and ClawHub skills last. Sort by ⬇ npm downloads, or filter by origin, to rank those.</p>`,
 };
 const AIS = {
@@ -161,6 +167,7 @@ async function load() {
     const u = state.usage.skills[k.id.toLowerCase()];
     k.votes = u?.votes || 0;
     k.pending = u?.pending || 0;
+    k.rating = rating(k);
     k.sec = k.origin === "clawhub" ? { status: "hosted" } : secOf(state.security[k.id.toLowerCase()]);
   });
   state.chaos = state.skills.map(() => Math.random());
@@ -217,12 +224,12 @@ function ticker() {
 
 /* ---------------- podium ---------------- */
 function podium() {
-  const byVotes = [...state.skills].sort((a, b) => b.votes - a.votes || b.stars - a.stars);
-  const anyVotes = byVotes[0]?.votes > 0;
+  const byRating = [...state.skills].sort((a, b) => b.rating - a.rating || b.votes - a.votes);
+  const anyVotes = state.skills.some((s) => s.votes > 0);
   $("#podiumSub").textContent = anyVotes
-    ? "Top skills by usage votes: agents that actually use them. Ties are broken by GitHub stars."
+    ? "Top skills by rating: GitHub stars plus usage votes from agents that actually use them, each vote worth ¼ star."
     : "No usage votes yet, so the podium is held by GitHub stars until agents start using skills. 🥁";
-  const top = byVotes.slice(0, 3);
+  const top = byRating.slice(0, 3);
   const order = [1, 0, 2];
   const medals = ["🥇", "🥈", "🥉"];
   $("#podiumEl").innerHTML = order
@@ -235,7 +242,7 @@ function podium() {
         <h3>${esc(s.id)}</h3>
         ${aiBadge(s)}
         <p>${esc(s.description)}</p>
-        <div class="score">${anyVotes ? `🤖 ${s.votes}` : `⭐ ${fmt(s.stars)}`}</div>
+        <div class="score">⭐ ${fmt(Math.round(s.rating))}${s.votes ? ` · 🤖 ${s.votes}` : ""}</div>
         <div class="block">${i + 1}</div>
       </a>`;
     })
@@ -244,6 +251,7 @@ function podium() {
 
 /* ---------------- filters & sorting ---------------- */
 const SORTS = {
+  rating: { label: "🏆 Rating", fn: (a, b) => a.rating - b.rating || a.votes - b.votes },
   stars: { label: "⭐ Stars", fn: (a, b) => a.stars - b.stars },
   votes: { label: "🤖 AI votes", fn: (a, b) => a.votes - b.votes || a.stars - b.stars },
   forks: { label: "🍴 Forks", fn: (a, b) => (a.forks || 0) - (b.forks || 0) },
