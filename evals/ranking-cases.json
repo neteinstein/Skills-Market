@@ -200,6 +200,18 @@
     {
       "q": "home assistant automations",
       "relevant": "home assistant|home-assistant|homeassistant"
+    },
+    {
+      "q": "is there a skill that could help me fill in pdf forms",
+      "relevant": "pdf"
+    },
+    {
+      "q": "please find me something for writing terraform",
+      "relevant": "terraform"
+    },
+    {
+      "q": "I'm looking for a skill to review my pull requests",
+      "relevant": "pull request|pr review|code review|code-review|pr-review|review"
     }
   ]
 }

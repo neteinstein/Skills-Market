@@ -9,7 +9,10 @@
 
 /* ---------------- text ---------------- */
 
-const STOP = new Set("a an the and or for to of in on with my me i we you is are be can that this it want need help some any skill skills agent ai tool tools something do make using use way how what which from into like good best new get also just".split(" "));
+// Includes conversational filler ("is there a skill that could help me…", "please find me…"): those words aren't the
+// task, and left in they count against query coverage and push the best match down.
+const STOP = new Set(("a an the and or for to of in on with my me i we you is are be can that this it want need help some any skill skills agent ai tool tools something do make using use way how what which from into like good best new get also just " +
+  "please could would should will there here am was were been our your us they them its let lets find looking look know anything someone does did has have im id ive thanks hi hey ok really able").split(" "));
 // Small synonym map so "e2e" finds "playwright", "slides" finds "pptx", etc.
 const SYN = {
   test: ["testing", "tdd", "jest", "vitest", "pytest", "playwright", "e2e", "qa"], e2e: ["playwright", "cypress", "testing"],
@@ -218,6 +221,14 @@ function scoreQuery(corpus, pq, onlyRow = null) {
     // Named exactly after one query word ("pptx") or the whole query.
     const name = tokenize(k ? skName(k) : r.n).join(" ");
     if (name === whole || pq.terms.some((t) => t.weight === 1 && name === t.term)) s *= 1.3;
+    else {
+      // Partly named after the query ("terraform-skill" for "writing terraform"): boost by the share of the name's words
+      // that are query words, so a name that is mostly the task beats one that merely mentions it.
+      const nw = new Set(name.split(" ").filter(Boolean));
+      const full = new Set(pq.words.map(stem));
+      const inName = [...nw].filter((w) => full.has(w)).length;
+      if (inName) s *= 1 + 0.2 * (inName / nw.size);
+    }
     if (pq.latin && (nonLatin(k ? k[2] || r.d : r.d) || (k && LOCALE.test(k[0])))) s *= 0.6;
     return { s, coverage, hits: [...hits.keys()] };
   };
