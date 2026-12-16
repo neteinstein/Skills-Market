@@ -13,7 +13,7 @@ const ago = (d) => {
 const LANG = { Python: "#3572A5", TypeScript: "#3178c6", JavaScript: "#f1e05a", Shell: "#89e051", Go: "#00ADD8", Rust: "#dea584", HTML: "#e34c26", Swift: "#F05138", Ruby: "#701516", Java: "#b07219", Kotlin: "#A97BFF", "C#": "#178600", Jupyter: "#DA5B0B", Vue: "#41b883" };
 
 const STAR_STEPS = [0, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
-const DEFAULTS = { q: "", cat: "All", sort: "rating", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", origin: "", voted: false, ai: "", univ: true, sec: "", view: "grid" };
+const DEFAULTS = { q: "", cat: "All", sort: "rating", dir: "desc", topics: [], mode: "any", lang: "", stars: 0, fresh: 0, lic: "", origin: "", voted: false, ai: "", univ: true, sec: "", view: matchMedia("(max-width: 760px)").matches ? "grid" : "table" };
 const SITE = "https://skills.pedrovicente.pt";
 
 /* ---------------- origins ---------------- */
@@ -73,6 +73,7 @@ const RULE_TITLES = {
   "bundled-binary": "Ships an executable or binary file",
 };
 const STALE_DAYS = 30;
+const fmtShort = (d) => { const t = new Date(d); return t.toLocaleDateString(undefined, t.getFullYear() === new Date().getFullYear() ? { day: "numeric", month: "short" } : { month: "short", year: "numeric" }); };
 const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 function secOf(r) {
   if (!r) return { status: "pending" };
@@ -118,7 +119,7 @@ const INFO = {
     <li>🦞 <b>ClawHub</b>: skills from verified publishers in ClawHub's public feed</li></ul>
     <p>A skill that lives in a GitHub repo is listed once, with a small <b>+📦</b> or <b>+🦞</b> link when it's also on npm or ClawHub.</p>
     <p class="fine">Everything is re-crawled daily.</p>`,
-  popularity: `<h4>⭐ Popularity</h4>
+  popularity: `<h4>⭐ Rating</h4>
     <p>Each place counts differently, so the number shown depends on where the skill is published:</p>
     <ul><li>🐙 🦊 GitHub and GitLab: stars</li><li>📦 npm: downloads in the last week</li>
     <li>🦞 ClawHub: no public count, so we show whether the publisher is verified</li></ul>
@@ -135,13 +136,16 @@ const AIS = {
   cline: { label: "Cline / Roo", icon: "🦘" },
   opencode: { label: "OpenCode", icon: "🟩" },
 };
-function aiBadge(s) {
-  if (s.audience === "universal") return `<span class="aud aud-univ">🌐 Any agent</span>`;
+function aiBadge(s, compact = false) {
+  // compact (the table): icons only, with the full names in a tooltip.
+  const pill = (cls, icon, text) =>
+    compact ? `<span class="aud ${cls} aud-icon" title="${esc(text)}" aria-label="${esc(text)}">${icon}</span>` : `<span class="aud ${cls}">${icon} ${esc(text)}</span>`;
+  if (s.audience === "universal") return pill("aud-univ", "🌐", "Any agent");
   if (s.audience === "specific") {
-    const names = s.targets.map((t) => AIS[t]?.label || t);
-    return `<span class="aud aud-spec">🎯 ${esc(names.join(" + "))}</span>`;
+    const names = s.targets.map((t) => AIS[t]?.label || t).join(" + ");
+    return pill("aud-spec", compact ? s.targets.map((t) => AIS[t]?.icon || "🎯").join("") : "🎯", names);
   }
-  return `<span class="aud aud-unk">❔ Unspecified</span>`;
+  return pill("aud-unk", "❔", "Unspecified");
 }
 const state = {
   skills: [], usage: { skills: {}, totals: { votes: 0, installs: 0, agents: {} } },
@@ -285,7 +289,7 @@ function readURL() {
   if (p.has("ai") && (p.get("ai") === "universal" || p.get("ai") === "specific" || AIS[p.get("ai")])) state.ai = p.get("ai");
   if (p.get("univ") === "false") state.univ = false;
   if (p.has("sec")) state.sec = p.get("sec");
-  if (p.get("view") === "table") state.view = "table";
+  if (p.get("view") === "table" || p.get("view") === "grid") state.view = p.get("view");
 }
 
 function writeURL() {
@@ -487,11 +491,10 @@ const COLS = [
   { key: "origin", label: "🌍 Origin", info: "origin" },
   { key: null, label: "Made for" },
   { key: null, label: "Type" },
-  { key: "stars", label: "⭐ Popularity", num: true, info: "popularity" },
+  { key: "rating", label: "⭐ Rating", num: true, info: "popularity" },
   { key: "fresh", label: "⏱ Updated" },
   { key: "votes", label: "🤖 Votes", num: true, info: "votes" },
   { key: "secure", label: "🛡\uFE0F Secure", info: "secure" },
-  { key: "validated", label: "📅 Validated", info: "validated" },
   { key: null, label: "" },
 ];
 function renderTable(rows) {
@@ -507,13 +510,12 @@ function renderTable(rows) {
       <td class="muted">${i + 1}</td>
       <td class="t-skill">${avatar(s, 48)}<div><a href="${esc(s.url)}" target="_blank" rel="noopener" data-detail="${esc(s.id)}"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
       <td class="t-origin">${originBadge(s)}</td>
-      <td>${aiBadge(s)}</td>
+      <td>${aiBadge(s, true)}</td>
       <td class="t-cat" aria-label="${esc(s.category)}">${esc(s.category.split(" ")[0])}</td>
       <td class="num">${s.origin === "github" || s.origin === "gitlab" ? fmt(s.stars) : `<span class="muted">${metric(s)}</span>`}</td>
       <td>${s.pushed_at ? ago(s.pushed_at) : `<span class="muted">n/a</span>`}</td>
       <td class="num"><b class="tvotes">${s.votes}</b></td>
-      <td>${secBadge(s, false)}</td>
-      <td class="${x.stale ? "stale" : ""}">${x.at ? `${x.stale ? "⌛ " : ""}${fmtDate(x.at)}` : `<span class="muted">not yet</span>`}</td>
+      <td class="t-sec">${secBadge(s, false)}<small class="${x.stale ? "stale" : "muted"}" title="Security validated ${x.at ? fmtDate(x.at) : "not yet"}">${x.at ? `${x.stale ? "⌛ " : "📅 "}${fmtShort(x.at)}` : "not validated yet"}</small></td>
       <td><button class="btn vote-btn sm" data-vote="${esc(s.id)}">🔭 Use</button></td>
     </tr>`;
   }).join("");

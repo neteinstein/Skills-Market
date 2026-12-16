@@ -467,9 +467,9 @@ select option { background: #1a1033; }
 /* ---------- table ---------- */
 .table-wrap { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); backdrop-filter: blur(12px); }
 .table-wrap[hidden], .grid[hidden] { display: none; }
-.skills-table { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 1040px; }
+.skills-table { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 960px; }
 .skills-table th {
-  position: sticky; top: 0; text-align: left; padding: 14px 12px; font: 700 .8rem var(--sans); text-transform: uppercase; letter-spacing: .05em;
+  position: sticky; top: 0; text-align: left; padding: 14px 12px; font: 700 .78rem var(--sans); text-transform: uppercase; letter-spacing: .03em;
   color: var(--muted); background: #150d2c; border-bottom: 1px solid var(--line); white-space: nowrap; user-select: none;
 }
 .skills-table th.sortable { cursor: pointer; }
@@ -511,8 +511,11 @@ select option { background: #1a1033; }
   .scout { grid-template-columns: 1fr; padding: 26px; }
   .sec-meta { grid-template-columns: repeat(2, 1fr); }
 }
-.skills-table .sec, .skills-table td.stale, .skills-table td:nth-child(9) { white-space: nowrap; }
-.skills-table .aud { white-space: normal; display: inline-block; max-width: 150px; line-height: 1.3; }
+.skills-table .sec, .t-sec { white-space: nowrap; }
+.t-sec small { display: block; margin-top: 4px; font: .74rem var(--mono); }
+.t-sec small.stale { color: var(--amber); }
+.skills-table .aud { white-space: nowrap; display: inline-block; line-height: 1.3; }
+.aud-icon { padding: 3px 7px; font-size: .95rem; letter-spacing: .12em; cursor: help; }
 .t-cat { font-size: 1.3rem; text-align: center; cursor: help; }
 .t-skill { max-width: 320px; }
 .t-skill p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
