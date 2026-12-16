@@ -1064,3 +1064,11 @@ load().catch((e) => {
   console.error(e);
   $("#grid").innerHTML = `<div class="empty"><b>🔌</b>Couldn't load the catalog. The robots are rebooting.</div>`;
 });
+
+// ---------- donate ----------
+const donateModal = $("#donateModal");
+const openDonate = (e) => { e?.preventDefault(); if (!donateModal.open) donateModal.showModal(); };
+$("#donateBtn").addEventListener("click", openDonate);
+document.querySelectorAll("[data-donate]").forEach((a) => a.addEventListener("click", openDonate));
+donateModal.addEventListener("click", (e) => { if (e.target === donateModal) donateModal.close(); });
+if (location.hash === "#donate") openDonate();

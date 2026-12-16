@@ -543,3 +543,23 @@ select option { background: #1a1033; }
 .bar-seg button { font-size: .85rem; padding: 0 12px; }
 @media (max-width: 900px) { .bar-seg { order: 10; } }
 @media (prefers-reduced-motion: reduce) { .dock { transition: none; } }
+
+/* ---------- donate ---------- */
+.nav-donate {
+  font: 700 .95rem var(--sans); cursor: pointer; border: 0; border-radius: 999px; padding: 8px 14px; margin-left: 4px;
+  color: #11061f; background: var(--amber); box-shadow: 0 3px 0 #9a6f00; transition: transform .15s, filter .2s; white-space: nowrap;
+}
+.nav-donate:hover { transform: translateY(-1px); filter: brightness(1.08); }
+.nav-donate:active { transform: translateY(2px); box-shadow: 0 1px 0 #9a6f00; }
+.donate-modal { width: min(640px, calc(100% - 24px)); }
+.donate-modal .modal-kicker, .donate-modal h3 { padding-right: 48px; }
+.donate-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 18px; }
+.donate-option { display: flex; flex-direction: column; gap: 8px; padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: rgba(255,255,255,.04); }
+.donate-option h4 { margin: 0; font-size: 1.15rem; }
+.donate-option p { margin: 0 0 8px; color: var(--muted); font-size: .92rem; flex: 1; }
+.donate-option .btn { justify-content: center; }
+.donate-icon { font-size: 2rem; }
+.btn-coffee { background: var(--amber); color: #11061f; box-shadow: 0 5px 0 #9a6f00; }
+.btn-coffee:hover { transform: translateY(-2px); }
+@media (max-width: 960px) { .nav nav { flex-wrap: nowrap; } }
+@media (max-width: 640px) { .donate-options { grid-template-columns: 1fr; } }
