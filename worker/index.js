@@ -15,9 +15,30 @@ const TYPES = {
   md: "text/markdown; charset=utf-8",
   svg: "image/svg+xml",
   png: "image/png",
+  jpg: "image/jpeg",
+  mp4: "video/mp4",
   ico: "image/x-icon",
   txt: "text/plain; charset=utf-8",
 };
+// Large media: buffered so it can be cached whole with a length and served in byte ranges.
+const MEDIA = new Set(["mp4"]);
+
+// A single "bytes=a-b", "bytes=a-" or "bytes=-n" range over a buffer (what video players send).
+export function rangeResponse(buf, range, headers) {
+  const size = buf.byteLength;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  let start, end;
+  if (m && m[1] !== "") (start = Number(m[1])), (end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1));
+  else if (m && m[2] !== "") (start = Math.max(0, size - Number(m[2]))), (end = size - 1);
+  if (start === undefined || start > end || start >= size) {
+    return new Response(null, { status: 416, headers: { ...headers, "content-length": "0", "content-range": `bytes */${size}` } });
+  }
+  return new Response(buf.slice(start, end + 1), {
+    status: 206,
+    headers: { ...headers, "content-length": String(end - start + 1), "content-range": `bytes ${start}-${end}/${size}` },
+  });
+}
+
 // Only these paths are ever proxied: no path traversal, no serving workflow files or scripts.
 const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|manual|security|search|skill-index)\.json|skills\/[\w-]+\/(SKILL\.md|(scripts|references|assets)\/[\w-]+\.[\w]+))$/;
 
@@ -36,7 +57,10 @@ export default {
 
     const cache = caches.default;
     const key = new Request(url.origin + path);
-    const hit = await cache.match(key);
+    // Video players (Safari above all) ask for byte ranges. The edge cache answers a Range lookup with a 206 itself
+    // when the stored response has a Content-Length, so media is stored whole with its length.
+    const range = request.headers.get("range");
+    const hit = await cache.match(range ? new Request(key, { headers: { range } }) : key);
     if (hit) return hit;
 
     const ttl = path.startsWith("/data/") ? 300 : 120;
@@ -45,15 +69,21 @@ export default {
         cf: { cacheTtl: 60, cacheEverything: true },
       });
       if (!upstream.ok) continue;
-      const res = new Response(upstream.body, {
-        headers: {
-          "content-type": TYPES[path.split(".").pop()] || "application/octet-stream",
-          "cache-control": `public, max-age=${ttl}`,
-          "access-control-allow-origin": "*",
-          "x-content-type-options": "nosniff",
-          "x-source-ref": ref,
-        },
-      });
+      const ext = path.split(".").pop();
+      const headers = {
+        "content-type": TYPES[ext] || "application/octet-stream",
+        "cache-control": `public, max-age=${MEDIA.has(ext) ? 86400 : ttl}`,
+        "access-control-allow-origin": "*",
+        "x-content-type-options": "nosniff",
+        "x-source-ref": ref,
+      };
+      if (MEDIA.has(ext)) {
+        const buf = await upstream.arrayBuffer();
+        Object.assign(headers, { "accept-ranges": "bytes", "content-length": String(buf.byteLength) });
+        ctx.waitUntil(cache.put(key, new Response(buf, { headers })));
+        return range ? rangeResponse(buf, range, headers) : new Response(request.method === "HEAD" ? null : buf, { headers });
+      }
+      const res = new Response(upstream.body, { headers });
       ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
