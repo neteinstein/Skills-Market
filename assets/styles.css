@@ -612,7 +612,7 @@ select option { background: #1a1033; }
 
 /* ---------- video tour ---------- */
 .tour-frame {
-  max-width: 960px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+  width: 100%; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
   background: #07040f; box-shadow: 12px 12px 0 rgba(61,245,255,.25);
 }
 .tour-frame video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #07040f; }
