@@ -9,7 +9,7 @@
 - 🤖 **Usage votes.** There's no vote button. With the user's one-time opt-in, Skill Scout adds a harness hook that
   reports each use of a skill it installed, signed. One install + one skill + one day = one vote.
 - 🔭 **Skill Scout.** Our own skill (`skills/skill-scout/`): tell your agent what you want to do and it searches this
-  catalog, vets the best matches and helps you install one. One-line install for each agent is on the site.
+  catalog, vets the best matches and helps you install one. It only goes shopping when a skill would actually add something; for everyday tasks your agent already handles, it says so and skips the search. One-line install for each agent is on the site.
 - 🛡️ **Security scan.** Every repo is statically scanned for malware and suspicious behavior when it joins the catalog.
   Each repo gets a ✅ / ⚠️ / 🚨 status, a validation date and a full findings report on the site.
 - 🧑‍⚖️ **Robot referee.** A GitHub Action checks every skill submission against [`AGENTS.md`](AGENTS.md) and
@@ -77,3 +77,19 @@ node --test scripts/search.test.mjs # skill index and search ranking
 node scripts/skill-index.mjs --missing && node scripts/build-search.mjs   # backfill the skill index, rebuild search.json
 SKILLS_MARKET_URL=http://localhost:8000 node skills/skill-scout/scripts/scout.mjs "pdf reports; invoice pdf" --ai claude
 ```
+
+### Evals
+
+Two evals check that Skill Scout is worth running, not just that its code works:
+
+```bash
+node evals/ranking.mjs              # offline, no model: does search put a relevant skill at #1 / in the top 3? (50 cases)
+node evals/trigger.mjs              # real agent via `claude -p`: searches when a skill is wanted, skips everyday tasks (20 cases)
+```
+
+`ranking.mjs` runs the cases in `evals/ranking-cases.json` against the committed `data/search.json`. Each case's regex
+says what a relevant skill's name or description must mention. It prints hit@1, hit@3, MRR and how often a wrong result
+was labeled a "clear pick", and exits 1 below `--min-hit3` (default 0.85). Results move as the daily refresh changes
+the catalog. `trigger.mjs` copies the skill into a scratch project and runs each case in `evals/trigger-cases.json`
+through the Claude Code CLI (default `--model sonnet`, project settings only so your own skills don't answer). It costs
+a few cents per case.
