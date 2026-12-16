@@ -1,6 +1,6 @@
 ---
 name: skill-scout
-description: Finds open-source agent skills that fit what the user wants to do. Searches the Skills Market catalog (thousands of skills from GitHub, GitLab, npm and ClawHub, with popularity, target AI and a security scan), vets the best matches, and helps install or try one, with opt-in usage votes. Use when the user asks "is there a skill for…", wants a skill, plugin or ready-made workflow for a task, or asks what skills would help with their project.
+description: Finds open-source agent skills that fit what the user wants to do. Searches the Skills Market catalog (thousands of skills from GitHub, GitLab, npm and ClawHub, with popularity, target AI and a security scan), vets the best matches, and helps install or try one, with opt-in usage votes. Use when the user asks "is there a skill for…", wants a skill, plugin or ready-made workflow for a task, or asks what skills would help with their project. Not for everyday tasks the agent can already do well on its own.
 ---
 
 # Skill Scout
@@ -11,6 +11,21 @@ Be frugal: the catalog already knows each skill's folder, description, size and 
 open a repo.
 
 ## Steps
+
+### 0. Is a skill worth it?
+
+Before you search, decide whether a skill would add anything. A skill earns its tokens when the task needs something
+you don't reliably have on your own:
+
+- a specific tool, API, CLI or service workflow (`terraform plan review`, `stripe webhooks`);
+- a file format with real pitfalls (`docx tracked changes`, `pdf forms`, `xlsx formulas`);
+- a team's or community's conventions, checklists or house style;
+- a repeatable multi-step process, with scripts or templates to run.
+
+Plain reasoning, writing, summarizing, explaining, answering questions or ordinary coding in a mainstream language
+don't need one. If none of the bullets fit and the user didn't ask for a skill by name, say in one line that you can
+do it without a skill, offer to search anyway, and stop. Don't run the search unless they say yes. If the user
+explicitly asked for a skill ("is there a skill for…"), always search: they asked for one.
 
 ### 1. Pin down the need
 

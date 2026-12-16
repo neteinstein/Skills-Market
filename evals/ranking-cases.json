@@ -1,0 +1,205 @@
+{
+  "about": "Offline ranking eval for Skill Scout. Each case is a request a user might make and a regex (case-insensitive) that a relevant result's skill name, folder or description must match. Rules are written from the request's intent, not from what the ranker returns. Run: node evals/ranking.mjs",
+  "cases": [
+    {
+      "q": "make a powerpoint presentation; pptx slide deck",
+      "relevant": "pptx|powerpoint|slide|presentation|deck"
+    },
+    {
+      "q": "edit word documents with tracked changes; docx",
+      "relevant": "docx|word doc|microsoft word"
+    },
+    {
+      "q": "fill in pdf forms; pdf form filling",
+      "relevant": "pdf"
+    },
+    {
+      "q": "excel spreadsheet formulas; xlsx",
+      "relevant": "xlsx|excel|spreadsheet"
+    },
+    {
+      "q": "write playwright e2e tests; browser end-to-end testing",
+      "relevant": "playwright|e2e|end-to-end|browser test"
+    },
+    {
+      "q": "test driven development; write tests first",
+      "relevant": "tdd|test-driven|test driven"
+    },
+    {
+      "q": "systematic debugging; find root cause of a bug",
+      "relevant": "debug|root cause"
+    },
+    {
+      "q": "code review a pull request; review my diff",
+      "relevant": "code[- ]review|review (a |the |my )?(pull request|\\bpr\\b|diff|code)"
+    },
+    {
+      "q": "write a git commit message; conventional commits",
+      "relevant": "commit"
+    },
+    {
+      "q": "build an mcp server; model context protocol server",
+      "relevant": "mcp|model context protocol"
+    },
+    {
+      "q": "create a new agent skill; write a SKILL.md",
+      "relevant": "skill"
+    },
+    {
+      "q": "terraform infrastructure as code; terraform modules",
+      "relevant": "terraform|infrastructure as code|\\biac\\b"
+    },
+    {
+      "q": "kubernetes deployment manifests; helm charts",
+      "relevant": "kubernetes|k8s|helm"
+    },
+    {
+      "q": "write a dockerfile; containerize an app",
+      "relevant": "docker|container"
+    },
+    {
+      "q": "github actions ci workflow; ci pipeline",
+      "relevant": "github actions|workflow|\\bci\\b|pipeline"
+    },
+    {
+      "q": "postgres query optimization; slow sql queries",
+      "relevant": "postgres|sql|query|database"
+    },
+    {
+      "q": "react component best practices; react hooks",
+      "relevant": "react"
+    },
+    {
+      "q": "next.js app router; nextjs",
+      "relevant": "next\\.?js|app router"
+    },
+    {
+      "q": "swiftui ios app; swift ui views",
+      "relevant": "swift|ios"
+    },
+    {
+      "q": "android jetpack compose; kotlin android ui",
+      "relevant": "android|compose|kotlin"
+    },
+    {
+      "q": "rust ownership and borrow checker; idiomatic rust",
+      "relevant": "rust"
+    },
+    {
+      "q": "golang concurrency; go best practices",
+      "relevant": "\\bgo\\b|golang"
+    },
+    {
+      "q": "python type hints and packaging; pyproject",
+      "relevant": "python|pyproject|\\bpy\\b"
+    },
+    {
+      "q": "frontend design that does not look generic; beautiful ui",
+      "relevant": "design|\\bui\\b|frontend|ux"
+    },
+    {
+      "q": "seo audit for a website; search engine optimization",
+      "relevant": "seo|search engine"
+    },
+    {
+      "q": "write marketing copy; landing page copywriting",
+      "relevant": "copy|marketing"
+    },
+    {
+      "q": "security audit of code; find vulnerabilities",
+      "relevant": "security (audit|review)|vulnerab|pentest|owasp|sast"
+    },
+    {
+      "q": "threat model a system; stride threat modeling",
+      "relevant": "threat"
+    },
+    {
+      "q": "mermaid diagrams; architecture diagram",
+      "relevant": "mermaid|diagram"
+    },
+    {
+      "q": "scrape a website; web crawler",
+      "relevant": "scrap|crawl"
+    },
+    {
+      "q": "edit videos with ffmpeg; video processing",
+      "relevant": "video|ffmpeg"
+    },
+    {
+      "q": "programmatic video with remotion",
+      "relevant": "remotion"
+    },
+    {
+      "q": "research papers on arxiv; literature review",
+      "relevant": "arxiv|paper|literature|research"
+    },
+    {
+      "q": "stripe payments integration; stripe webhooks",
+      "relevant": "stripe|payment"
+    },
+    {
+      "q": "supabase auth and database; supabase",
+      "relevant": "supabase"
+    },
+    {
+      "q": "cloudflare workers; deploy to cloudflare",
+      "relevant": "workers?\\b"
+    },
+    {
+      "q": "aws lambda serverless; aws cdk",
+      "relevant": "aws|lambda|serverless|cdk"
+    },
+    {
+      "q": "figma design to code; implement figma",
+      "relevant": "figma"
+    },
+    {
+      "q": "write api documentation; openapi spec",
+      "relevant": "api doc|openapi|swagger|api reference"
+    },
+    {
+      "q": "summarize meeting notes into jira tickets; jira",
+      "relevant": "jira"
+    },
+    {
+      "q": "translate app strings; i18n localization",
+      "relevant": "i18n|locali[sz]|translat"
+    },
+    {
+      "q": "accessibility audit; wcag a11y",
+      "relevant": "accessib|a11y|wcag"
+    },
+    {
+      "q": "web performance; core web vitals lighthouse",
+      "relevant": "performance|web vitals|lighthouse|perf"
+    },
+    {
+      "q": "data visualization charts; plot data",
+      "relevant": "chart|visuali[sz]|plot|graph|dataviz"
+    },
+    {
+      "q": "machine learning model training; pytorch",
+      "relevant": "pytorch|torch|train"
+    },
+    {
+      "q": "refactor legacy code; clean code refactoring",
+      "relevant": "refactor|legacy|clean code"
+    },
+    {
+      "q": "write a changelog; release notes",
+      "relevant": "changelog|release"
+    },
+    {
+      "q": "brainstorm product ideas; write a prd",
+      "relevant": "brainstorm|prd|product|idea"
+    },
+    {
+      "q": "obsidian notes; personal knowledge base",
+      "relevant": "obsidian|note|knowledge"
+    },
+    {
+      "q": "home assistant automations",
+      "relevant": "home assistant|home-assistant|homeassistant"
+    }
+  ]
+}

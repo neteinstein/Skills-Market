@@ -1,0 +1,25 @@
+{
+  "about": "Trigger eval for Skill Scout: does a real agent search the catalog when a skill is wanted, and skip it when the agent can do the job itself? 'search' cases should end with scout.mjs (or /api/search) being run; 'skip' cases should not. Run: node evals/trigger.mjs",
+  "cases": [
+    { "expect": "search", "q": "is there a skill for turning meeting notes into jira tickets?" },
+    { "expect": "search", "q": "Find me a skill for writing playwright e2e tests" },
+    { "expect": "search", "q": "what skills would help with a terraform project?" },
+    { "expect": "search", "q": "is there an agent skill that can fill in PDF forms?" },
+    { "expect": "search", "q": "I need a ready-made workflow for SEO audits of my site. Any skills out there?" },
+    { "expect": "search", "q": "can you find a plugin or skill for making PowerPoint decks?" },
+    { "expect": "search", "q": "look for a skill that does security reviews of code" },
+    { "expect": "search", "q": "any good skills for working with Stripe webhooks?" },
+    { "expect": "search", "q": "search the skills market for a home assistant automation skill" },
+    { "expect": "search", "q": "I want a skill for Remotion videos, what do you recommend?" },
+    { "expect": "skip", "q": "summarize this in one sentence: the meeting moved to Thursday because Ana is out Monday." },
+    { "expect": "skip", "q": "write a python function that reverses a string" },
+    { "expect": "skip", "q": "what's the difference between a list and a tuple in python?" },
+    { "expect": "skip", "q": "rewrite this to sound friendlier: 'Send me the report by 5.'" },
+    { "expect": "skip", "q": "explain what a closure is in javascript" },
+    { "expect": "skip", "q": "give me 5 name ideas for a coffee shop" },
+    { "expect": "skip", "q": "what is 17% of 240?" },
+    { "expect": "skip", "q": "translate 'good morning, how are you?' to portuguese" },
+    { "expect": "skip", "q": "help me write a short thank-you note to my team" },
+    { "expect": "skip", "q": "write a bash one-liner that counts lines in all .md files" }
+  ]
+}
