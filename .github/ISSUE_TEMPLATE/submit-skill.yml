@@ -1,0 +1,97 @@
+name: ➕ Submit a skill
+description: Ask for a GitHub skill repo the daily crawler missed to be added to Skills Market.
+title: "➕ submit: owner/repo"
+labels: ["skill-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a skill! 🤖💜
+
+        A maintainer (or their agent) checks every submission against the rules in
+        [AGENTS.md](https://github.com/neteinstein/Skills-Market/blob/main/AGENTS.md#-rule-set-submitting-a-skill-repo)
+        before it's added to `data/manual.json`. That includes a fresh security scan of the repo.
+        Please also put the repo in the issue title, e.g. `➕ submit: acme/pdf-skills`.
+
+  - type: input
+    id: repo
+    attributes:
+      label: GitHub repository
+      description: "Only the `owner/repo` id, no URL. GitHub repos only for now."
+      placeholder: acme/pdf-skills
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What does the skill do?
+      description: One or two sentences. This goes into the submission PR.
+      placeholder: Fills, merges and splits PDF forms from any agent.
+    validations:
+      required: true
+
+  - type: input
+    id: skill-path
+    attributes:
+      label: Where is the SKILL.md?
+      description: Path of at least one `SKILL.md` in the repo.
+      placeholder: skills/pdf/SKILL.md
+    validations:
+      required: true
+
+  - type: dropdown
+    id: targets
+    attributes:
+      label: Which AIs is it built for?
+      multiple: true
+      options:
+        - Any agent (universal)
+        - Claude
+        - Codex
+        - Cursor
+        - Gemini
+        - Copilot
+        - Windsurf
+        - Cline
+        - OpenCode
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: relation
+    attributes:
+      label: Your relation to the skill
+      options:
+        - I maintain it
+        - I use it
+        - I just found it
+    validations:
+      required: true
+
+  - type: textarea
+    id: scan
+    attributes:
+      label: Security scan result (optional)
+      description: |
+        If you can, run `node scripts/security/scan.mjs --repo owner/repo` from a clone of Skills Market and paste the output.
+        If it reports findings, say why they're false positives. Repos with high-severity findings are rejected.
+      render: json
+
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Checklist
+      description: All of these have to be true. They're re-checked before the skill is added.
+      options:
+        - label: The repo is public on GitHub.
+          required: true
+        - label: The repo is not a fork.
+          required: true
+        - label: The repo contains at least one `SKILL.md`.
+          required: true
+        - label: The skill isn't already listed on skills.pedrovicente.pt.
+          required: true
+        - label: As far as I know, the skill doesn't run hidden remote code, steal credentials or do anything else harmful.
+          required: true

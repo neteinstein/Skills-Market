@@ -563,3 +563,16 @@ select option { background: #1a1033; }
 .btn-coffee:hover { transform: translateY(-2px); }
 @media (max-width: 960px) { .nav nav { flex-wrap: nowrap; } }
 @media (max-width: 640px) { .donate-options { grid-template-columns: 1fr; } }
+
+/* ---------- submit a skill ---------- */
+.nav nav a.nav-submit { color: var(--ink); border: 1px solid rgba(61,245,255,.45); white-space: nowrap; }
+.nav nav a.nav-submit:hover { background: rgba(61,245,255,.12); border-color: var(--cyan); }
+@media (max-width: 960px) {
+  .nav nav a.nav-submit { display: inline-flex; padding: 6px 11px; }
+  .nav nav a.nav-submit span { display: none; }
+}
+@media (max-width: 480px) {
+  .nav { gap: 8px; padding-left: 16px; }
+  .nav-donate span { display: none; }
+  .nav-donate { padding: 7px 11px; }
+}
