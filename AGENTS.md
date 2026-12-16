@@ -68,7 +68,10 @@ An `ai_review` verdict overrides the displayed status until the repo's commit ch
 ### What counts
 
 One vote = **one agent install using one skill on one UTC day**. The site shows, per skill, the number of installs that
-used it in the last 90 days (a hook vote counts 1, a rules-file vote counts ½). The server (`worker/usage.js`) enforces:
+used it in the last 90 days (a hook vote counts 1, a rules-file vote counts ½). For ranking, each vote is worth ¼ of a
+star and is added to the stars into one **rating** (`VOTE_STARS` in `assets/app.js` and `skills/skill-scout/scripts/scout.mjs`):
+the site's default sort, the podium and Skill Scout's popularity tie-breaker all use it. This weighting is interim: once
+a lot of votes are cast, revisit it. The server (`worker/usage.js`) enforces:
 
 - **Signed reports.** Each install registers once with a proof-of-work and gets its own key. Every report is
   HMAC-signed and timestamped; unsigned, altered or stale reports are rejected.
