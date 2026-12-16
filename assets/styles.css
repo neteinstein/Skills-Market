@@ -630,3 +630,7 @@ html { scroll-padding-top: 130px; }
 }
 /* portrait cut on phones: tall, but never taller than most of the screen */
 .tour-frame video.portrait { aspect-ratio: 9 / 16; width: auto; max-width: 100%; max-height: 82vh; margin: 0 auto; }
+
+/* ---------- motto ---------- */
+.motto { margin: 0 0 18px; font-family: var(--display); font-size: clamp(1.15rem, 2.4vw, 1.6rem); letter-spacing: .03em; line-height: 1.2; }
+.motto > span:first-child { display: inline-block; animation: bob 2.6s ease-in-out infinite; }
