@@ -136,13 +136,16 @@ const AIS = {
   cline: { label: "Cline / Roo", icon: "🦘" },
   opencode: { label: "OpenCode", icon: "🟩" },
 };
-function aiBadge(s) {
-  if (s.audience === "universal") return `<span class="aud aud-univ">🌐 Any agent</span>`;
+function aiBadge(s, compact = false) {
+  // compact (the table): icons only, with the full names in a tooltip.
+  const pill = (cls, icon, text) =>
+    compact ? `<span class="aud ${cls} aud-icon" title="${esc(text)}" aria-label="${esc(text)}">${icon}</span>` : `<span class="aud ${cls}">${icon} ${esc(text)}</span>`;
+  if (s.audience === "universal") return pill("aud-univ", "🌐", "Any agent");
   if (s.audience === "specific") {
-    const names = s.targets.map((t) => AIS[t]?.label || t);
-    return `<span class="aud aud-spec">🎯 ${esc(names.join(" + "))}</span>`;
+    const names = s.targets.map((t) => AIS[t]?.label || t).join(" + ");
+    return pill("aud-spec", compact ? s.targets.map((t) => AIS[t]?.icon || "🎯").join("") : "🎯", names);
   }
-  return `<span class="aud aud-unk">❔ Unspecified</span>`;
+  return pill("aud-unk", "❔", "Unspecified");
 }
 const state = {
   skills: [], usage: { skills: {}, totals: { votes: 0, installs: 0, agents: {} } },
@@ -507,7 +510,7 @@ function renderTable(rows) {
       <td class="muted">${i + 1}</td>
       <td class="t-skill">${avatar(s, 48)}<div><a href="${esc(s.url)}" target="_blank" rel="noopener" data-detail="${esc(s.id)}"><b>${esc(s.name)}</b></a><small>${esc(s.owner)}</small><p>${esc(s.description.slice(0, 110))}</p></div></td>
       <td class="t-origin">${originBadge(s)}</td>
-      <td>${aiBadge(s)}</td>
+      <td>${aiBadge(s, true)}</td>
       <td class="t-cat" aria-label="${esc(s.category)}">${esc(s.category.split(" ")[0])}</td>
       <td class="num">${s.origin === "github" || s.origin === "gitlab" ? fmt(s.stars) : `<span class="muted">${metric(s)}</span>`}</td>
       <td>${s.pushed_at ? ago(s.pushed_at) : `<span class="muted">n/a</span>`}</td>
