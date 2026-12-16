@@ -29,10 +29,16 @@ jobs:
           SCAN_SOURCES: "jsdelivr,tarball"
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
         run: node scripts/security/scan.mjs --new --limit 800 --concurrency 12
+      - name: Index the skills of repos whose scanned commit isn't indexed yet
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: node scripts/skill-index.mjs --missing --limit 1500 --concurrency 12
+      - name: Rebuild the search index (data/search.json)
+        run: node scripts/build-search.mjs
       - name: Commit catalog and security results
         run: |
           git config user.name "skills-market-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/skills.json data/security.json
+          git add data/skills.json data/security.json data/skill-index.json data/search.json
           git diff --cached --quiet || git commit -m "chore: refresh skills catalog and scan new repos"
           git push

@@ -13,6 +13,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { RULES_VERSION, BINARY_EXT, MD_EXT, CODE_EXT, TEST_FILE, scanText } from "./rules.mjs";
+import { describeSkills, loadIndex, saveIndex } from "../skill-index.mjs";
+import { buildSearch } from "../build-search.mjs";
 
 const SECURITY_FILE = "data/security.json";
 const MAX_FILES = 300;
@@ -221,6 +223,22 @@ export function pickFiles(files) {
   return { picked, binaries, tests, skills: skillRoots.length };
 }
 
+// Opens the repo's files at `head.commit`, trying each source in turn.
+export async function openSource(id, head) {
+  const { origin, name } = originOf(id);
+  const sources = origin === "npm" ? ["npm"] : origin === "gitlab" ? ["gitlab"] : (process.env.SCAN_SOURCES || "jsdelivr,tarball").split(",");
+  const open = { npm: () => npmSource(name, head), gitlab: () => gitlabSource(name, head), tarball: () => tarballSource(id, head), jsdelivr: () => jsdelivrSource(id, head) };
+  const errors = [];
+  for (const source of sources) {
+    try {
+      return await open[source]();
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+  throw new Error(errors.join("; "));
+}
+
 export async function scanRepo(id) {
   const started = Date.now();
   const fail = (error) => ({ status: "error", error, validated_at: new Date().toISOString(), method: `static-v${RULES_VERSION}` });
@@ -230,24 +248,17 @@ export async function scanRepo(id) {
   } catch (e) {
     return fail(e.message);
   }
-  let src = null, errors = [];
-  const { origin, name } = originOf(id);
-  const sources = origin === "npm" ? ["npm"] : origin === "gitlab" ? ["gitlab"] : (process.env.SCAN_SOURCES || "jsdelivr,tarball").split(",");
-  const open = { npm: () => npmSource(name, head), gitlab: () => gitlabSource(name, head), tarball: () => tarballSource(id, head), jsdelivr: () => jsdelivrSource(id, head) };
-  for (const source of sources) {
-    try {
-      src = await open[source]();
-      break;
-    } catch (e) {
-      errors.push(e.message);
-    }
+  let src;
+  try {
+    src = await openSource(id, head);
+  } catch (e) {
+    return { ...fail(e.message), commit: head.commit, branch: head.branch };
   }
-  if (!src) return { ...fail(errors.join("; ")), commit: head.commit, branch: head.branch };
 
   const { picked, binaries, tests, skills } = pickFiles(src.files);
   const findings = binaries.slice(0, 5).map((file) => ({ rule: "bundled-binary", severity: "medium", file, line: 0, excerpt: "Executable or binary file shipped inside a skill" }));
   let total = 0, scanned = 0, partial = picked.length > MAX_FILES;
-  const skillDocs = [];
+  const skillDocs = new Map();
   const scanAll = (list) => {
     const queue = [...list];
     return Promise.all(
@@ -258,7 +269,7 @@ export async function scanRepo(id) {
           total += f.size;
           try {
             const text = await src.read(f.path);
-            if (/(^|\/)skill\.md$/i.test(f.path)) skillDocs.push(text);
+            if (/(^|\/)skill\.md$/i.test(f.path)) skillDocs.set(f.path, text);
             findings.push(...scanText(f.path, text));
             scanned++;
           } catch {
@@ -270,7 +281,7 @@ export async function scanRepo(id) {
   };
   await scanAll(picked.slice(0, MAX_FILES));
   // A test file that a SKILL.md tells the agent about is part of the skill: scan it like any other script.
-  const named = tests.filter((f) => skillDocs.some((d) => d.includes(f.path.split("/").pop())));
+  const named = tests.filter((f) => [...skillDocs.values()].some((d) => d.includes(f.path.split("/").pop())));
   await scanAll(named);
 
   const order = { high: 0, medium: 1 };
@@ -289,6 +300,8 @@ export async function scanRepo(id) {
     ...(partial ? { partial: true } : {}),
     findings: findings.slice(0, 25),
     ms: Date.now() - started,
+    // Not stored in security.json: main() moves it to data/skill-index.json.
+    index: { commit: head.commit, indexed_at: new Date().toISOString(), ...describeSkills(src.files, skillDocs) },
   };
 }
 
@@ -331,6 +344,7 @@ async function main() {
   const concurrency = Number(val("--concurrency", 6));
 
   const db = await loadSecurity();
+  const index = await loadIndex();
   // ClawHub-hosted skills are scanned by ClawHub itself; its API is off-limits to crawlers, so they are skipped here.
   const catalog = JSON.parse(await readFile("data/skills.json", "utf8")).skills.map((s) => s.id).filter((id) => !id.startsWith("clawhub:"));
 
@@ -364,6 +378,8 @@ async function main() {
         // Rate-limited isn't a result: leave the entry as it was so the next run picks it up.
         if (res.error?.includes(RATE_LIMITED)) { tally.deferred = (tally.deferred || 0) + 1; continue; }
         // Keep a prior AI review only if the files haven't changed since.
+        if (res.index) index.repos[key] = res.index;
+        delete res.index;
         const prev = db.repos[key];
         if (prev?.ai_review && prev.commit && prev.commit === res.commit) res.ai_review = prev.ai_review;
         db.repos[key] = res;
@@ -371,6 +387,7 @@ async function main() {
         if (++done % 25 === 0 || Date.now() - lastSave > 60000) {
           lastSave = Date.now();
           await saveSecurity(db);
+          await saveIndex(index);
           console.error(`  ${done}/${todo.length} ${JSON.stringify(tally)}`);
         }
         if (repos.length) console.log(`${id}: ${res.status}${res.error ? ` (${res.error})` : ""} — ${res.findings?.length || 0} findings`);
@@ -378,6 +395,8 @@ async function main() {
     }),
   );
   await saveSecurity(db);
+  await saveIndex(index);
+  await buildSearch().catch((e) => console.error(`search.json not rebuilt: ${e.message}`));
   console.error(`done: ${JSON.stringify(tally)}`);
 }
 

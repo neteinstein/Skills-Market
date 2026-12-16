@@ -1,8 +1,10 @@
 // Skills Market edge Worker.
 // Serves the static site straight from the public GitHub repo (raw.githubusercontent.com), cached at the edge.
 // Merged changes and catalog refreshes go live without a redeploy. SOURCE_REFS is tried in order (comma-separated).
-// /api/* is the usage-vote API (worker/usage.js) on the USAGE_DB D1 database; changing it needs a redeploy.
+// /api/* is the usage-vote API (worker/usage.js) on the USAGE_DB D1 database, plus /api/search (Skill Scout's ranking
+// over data/search.json, for agents without Node); changing it needs a redeploy.
 import { aggregate, challenge, HttpError, register, report } from "./usage.js";
+import { buildCorpus, detail, detailText, search, toJson, toText } from "../skills/skill-scout/scripts/scout.mjs";
 
 const TYPES = {
   html: "text/html; charset=utf-8",
@@ -17,7 +19,7 @@ const TYPES = {
   txt: "text/plain; charset=utf-8",
 };
 // Only these paths are ever proxied: no path traversal, no serving workflow files or scripts.
-const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|manual|security)\.json|skills\/[\w-]+\/(SKILL\.md|(scripts|references|assets)\/[\w-]+\.[\w]+))$/;
+const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|manual|security|search|skill-index)\.json|skills\/[\w-]+\/(SKILL\.md|(scripts|references|assets)\/[\w-]+\.[\w]+))$/;
 
 export default {
   async fetch(request, env, ctx) {
@@ -78,6 +80,7 @@ async function api(request, env, ctx, url) {
   if (request.method === "OPTIONS") {
     return new Response(null, { headers: { ...JSON_HEADERS, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type, x-sm-signature" } });
   }
+  if (request.method === "GET" && url.pathname === "/api/search") return searchApi(request, env, ctx, url);
   if (!env.USAGE_DB || !env.USAGE_SECRET) return json({ error: "usage votes are not configured" }, 503);
   const uctx = {
     db: env.USAGE_DB,
@@ -111,4 +114,59 @@ async function api(request, env, ctx, url) {
     console.error(e);
     return json({ error: "internal error" }, 500);
   }
+}
+
+// ---- Skill search (same ranking as skills/skill-scout/scripts/scout.mjs) ----
+//   GET /api/search?q=playwright+e2e;browser+testing&ai=claude&limit=5[&min_stars=50][&suspicious=1][&format=text]
+//   GET /api/search?detail=owner/repo[:path/to/skill][&q=words to rank a big repo's skills][&limit=40, max 300][&format=text]
+// The parsed index lives in the isolate for an hour; answers are edge-cached for 5 minutes per URL.
+let corpusCache = { at: 0, corpus: null };
+async function searchCorpus(env, origin) {
+  if (corpusCache.corpus && Date.now() - corpusCache.at < 3600e3) return corpusCache.corpus;
+  const ref = (env.SOURCE_REFS || "main").split(",")[0].trim();
+  const res = await fetch(`https://raw.githubusercontent.com/${env.SOURCE_REPO}/refs/heads/${ref}/data/search.json`, { cf: { cacheTtl: 300, cacheEverything: true } });
+  if (!res.ok) {
+    if (corpusCache.corpus) return corpusCache.corpus;
+    throw new HttpError(503, "search index unavailable");
+  }
+  const { rows } = await res.json();
+  // Usage votes, from the cached /api/usage.json answer when there is one (never recomputed here).
+  let votes = {};
+  try {
+    const hit = await caches.default.match(new Request(origin + "/api/usage.json"));
+    if (hit) votes = Object.fromEntries(Object.entries((await hit.json()).skills || {}).map(([k, v]) => [k.toLowerCase(), { votes: v.votes }]));
+  } catch {}
+  corpusCache = { at: Date.now(), corpus: buildCorpus(rows, votes) };
+  return corpusCache.corpus;
+}
+
+async function searchApi(request, env, ctx, url) {
+  const key = new Request(url.toString());
+  const hit = await caches.default.match(key);
+  if (hit) return hit;
+  const p = url.searchParams;
+  const text = p.get("format") === "text";
+  const q = (p.get("q") || "").slice(0, 300);
+  const spec = (p.get("detail") || "").slice(0, 300);
+  if (!q && !spec) return json({ error: "pass q=<what you want to do> or detail=<owner/repo[:path]>" }, 400);
+  let corpus;
+  try {
+    corpus = await searchCorpus(env, url.origin);
+  } catch (e) {
+    return json({ error: e.message }, e.status || 500);
+  }
+  let body;
+  if (spec) {
+    const d = await detail(corpus, spec, (u) => fetch(u, { cf: { cacheTtl: 86400, cacheEverything: true } }), q, Number(p.get("limit")) || 40);
+    body = text ? detailText(d) : d;
+  } else {
+    const res = search(corpus, q, { ai: p.get("ai") || "", limit: Math.min(25, Math.max(1, Number(p.get("limit")) || 5)),
+      minStars: Number(p.get("min_stars")) || 0, includeSuspicious: p.get("suspicious") === "1" || p.get("unsafe") === "1" });
+    body = text ? toText(res) : { confidence: res.confidence, total: res.total, results: toJson(res) };
+  }
+  const out = text
+    ? new Response(body + "\n", { headers: { ...JSON_HEADERS, "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300" } })
+    : json(body, 200, { "cache-control": "public, max-age=300" });
+  ctx.waitUntil(caches.default.put(key, out.clone()));
+  return out;
 }
