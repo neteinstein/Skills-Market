@@ -5,7 +5,7 @@ name: Deploy Worker
 on:
   push:
     branches: [main]
-    paths: ["worker/**", "wrangler.jsonc"]
+    paths: ["worker/**", "wrangler.jsonc", ".github/workflows/deploy-worker.yml"]
   workflow_dispatch:
 
 jobs:
@@ -20,6 +20,8 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # The action's default Wrangler (3.90) can't read wrangler.jsonc ("Missing entry-point").
+          wranglerVersion: "4.173.1"
           command: deploy
       - if: env.HAS_TOKEN != 'true'
         run: echo "::notice::No CLOUDFLARE_API_TOKEN secret; skipping. Deploy with 'npx wrangler deploy' instead."
