@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Records an AI agent's review of a repo's static-scan findings (see AGENTS.md → "Security validation").
-//   node scripts/security/review.mjs owner/repo --verdict clean|suspicious|malicious --agent claude-code --note "why"
+//   node scripts/security/review.mjs owner/repo|npm:pkg|gitlab:group/project --verdict clean|suspicious|malicious --agent claude-code --note "why"
 // The verdict overrides the displayed status until the repo's commit changes and it is re-scanned.
 import { loadSecurity, saveSecurity } from "./scan.mjs";
 
@@ -11,7 +11,9 @@ const verdict = val("--verdict");
 const agent = val("--agent");
 const note = val("--note") || "";
 
-if (!id || !/^[\w.-]+\/[\w.-]+$/.test(id)) throw new Error("usage: review.mjs owner/repo --verdict … --agent … --note …");
+// GitHub "owner/repo", "npm:<package>" or "gitlab:<group/project>" (the same ids as data/skills.json).
+const ID = /^(?:[\w.-]+\/[\w.-]+|npm:(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*|gitlab:[\w.-]+(?:\/[\w.-]+){1,5})$/i;
+if (!id || !ID.test(id)) throw new Error("usage: review.mjs owner/repo|npm:pkg|gitlab:group/project --verdict … --agent … --note …");
 if (!["clean", "suspicious", "malicious"].includes(verdict)) throw new Error("--verdict must be clean, suspicious or malicious");
 if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(agent || "")) throw new Error("--agent must be a lowercase slug, e.g. claude-code");
 if (note.length < 20 || note.length > 400) throw new Error("--note must be 20–400 characters explaining the verdict");
