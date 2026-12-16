@@ -183,6 +183,9 @@ function counters() {
     votes: Math.round(state.usage.totals.votes || 0),
     agents: state.usage.totals.installs || 0,
   };
+  // Vote tiles stay hidden until there is at least one vote, so the board never shows a row of zeros.
+  for (const k of ["votes", "agents"]) document.querySelector(`[data-count="${k}"]`).parentElement.hidden = !vals[k];
+  document.querySelector(".stats").style.setProperty("--stat-cols", document.querySelectorAll(".stats > div:not([hidden])").length);
   document.querySelectorAll("[data-count]").forEach((el) => {
     const target = vals[el.dataset.count];
     const t0 = performance.now();
@@ -463,6 +466,7 @@ function render() {
   if (table) renderTable(list.slice(0, shown));
   else $("#grid").innerHTML = list.slice(0, shown).map((s, i) => card(s, i)).join("");
   $("#more").hidden = shown >= list.length;
+  dock.refresh();
 }
 
 /* ---------------- table view ---------------- */
@@ -503,7 +507,7 @@ function renderTable(rows) {
     </tr>`;
   }).join("");
 }
-$("#thead").addEventListener("click", (e) => {
+function onHeadClick(e) {
   if (e.target.closest(".info")) return;
   const th = e.target.closest("[data-sort]");
   if (!th) return;
@@ -512,7 +516,9 @@ $("#thead").addEventListener("click", (e) => {
   else (state.sort = key), (state.dir = key === "name" ? "asc" : "desc");
   syncControls();
   apply();
-});
+}
+$("#thead").addEventListener("click", onHeadClick);
+$("#dockThead").addEventListener("click", onHeadClick);
 $("#tbody").addEventListener("click", (e) => {
   const v = e.target.closest("[data-vote]");
   if (v) return openVote(v.dataset.vote);
@@ -527,6 +533,65 @@ document.querySelectorAll("[data-view]").forEach((b) =>
   }),
 );
 $("#fSec").addEventListener("change", (e) => ((state.sec = e.target.value), apply()));
+
+/* ---------------- sticky search dock + table header ----------------
+   The dock (search toolbar + a copy of the table header) sticks under the nav while you browse.
+   Search bar modes: auto (shows on scroll up, hides on scroll down), pin (always shown), hide (never shown while stuck).
+   The header copy appears once the real table header scrolls under the dock, and follows the table's sideways scroll. */
+const dock = (() => {
+  const el = $("#dock"), bar = el.querySelector(".toolbar"), head = $("#dockHead"), sentinel = $("#dockSentinel");
+  const wrap = $("#tableWrap"), real = $("#thead");
+  let mode = ["auto", "pin", "hide"].includes(localStorage.getItem("sm-bar")) ? localStorage.getItem("sm-bar") : "auto";
+  let lastY = scrollY, tucked = false, top = 84;
+  const focused = () => el.contains(document.activeElement) && document.activeElement.matches("input, select");
+
+  function measure() {
+    const nav = $(".nav");
+    top = Math.round(12 + nav.offsetHeight + 10);
+    document.documentElement.style.setProperty("--dock-top", `${top}px`);
+    el.style.setProperty("--tb-h", `${bar.offsetHeight}px`);
+  }
+  function copyHead() {
+    $("#dockThead").innerHTML = real.innerHTML;
+    const ths = real.querySelectorAll("th");
+    $("#dockCols").innerHTML = [...ths].map((th) => `<col style="width:${th.getBoundingClientRect().width}px">`).join("");
+    head.querySelector("table").style.width = `${real.closest("table").getBoundingClientRect().width}px`;
+    head.scrollLeft = wrap.scrollLeft;
+  }
+  function update() {
+    const stuck = sentinel.getBoundingClientRect().top + 20 < top;
+    el.classList.toggle("stuck", stuck);
+    const y = scrollY, dy = y - lastY;
+    if (!stuck || focused() || mode === "pin") tucked = false;
+    else if (mode === "hide") tucked = true;
+    else if (Math.abs(dy) > 6) tucked = dy > 0;
+    if (Math.abs(dy) > 6 || !stuck) lastY = y;
+    el.classList.toggle("tucked", tucked);
+    // header copy: only in table view, while the real header is hidden under the dock and the table is still on screen
+    const tableOn = !wrap.hidden;
+    const dockBottom = stuck ? top + (tucked ? 0 : bar.offsetHeight + 10) : -1;
+    const r = wrap.getBoundingClientRect();
+    head.classList.toggle("on", tableOn && stuck && real.getBoundingClientRect().bottom < dockBottom + 4 && r.bottom > dockBottom + 120);
+  }
+  function setMode(m) {
+    mode = m;
+    localStorage.setItem("sm-bar", m);
+    document.querySelectorAll("[data-bar]").forEach((b) => b.classList.toggle("on", b.dataset.bar === m));
+    update();
+  }
+  document.querySelectorAll("[data-bar]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.bar)));
+  addEventListener("scroll", update, { passive: true });
+  addEventListener("resize", () => (measure(), wrap.hidden || copyHead(), update()));
+  wrap.addEventListener("scroll", () => (head.scrollLeft = wrap.scrollLeft), { passive: true });
+  el.addEventListener("focusin", update);
+  el.addEventListener("focusout", () => setTimeout(update, 0));
+  setMode(mode);
+  measure();
+  return {
+    refresh() { measure(); if (!wrap.hidden) copyHead(); update(); },
+    reveal() { tucked = false; el.classList.remove("tucked"); },
+  };
+})();
 
 /* ---------------- info popovers ---------------- */
 document.addEventListener("click", (e) => {
@@ -689,6 +754,7 @@ $("#more").addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && document.activeElement.tagName !== "INPUT") {
     e.preventDefault();
+    dock.reveal();
     $("#q").focus();
   }
 });

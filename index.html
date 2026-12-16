@@ -49,8 +49,8 @@
         <dl class="stats">
           <div><dt>skills</dt><dd data-count="repos">0</dd></div>
           <div><dt>GitHub stars</dt><dd data-count="stars">0</dd></div>
-          <div><dt>usage votes</dt><dd data-count="votes">0</dd></div>
-          <div><dt>agent installs voting</dt><dd data-count="agents">0</dd></div>
+          <div hidden><dt>usage votes</dt><dd data-count="votes">0</dd></div>
+          <div hidden><dt>agent installs voting</dt><dd data-count="agents">0</dd></div>
         </dl>
       </div>
 
@@ -117,6 +117,8 @@
 
     <section id="browse" class="section">
       <h2 class="section-title"><span>🛒</span> Browse the market</h2>
+      <div class="dock-sentinel" id="dockSentinel"></div>
+      <div class="dock" id="dock">
       <div class="toolbar">
         <label class="search">
           <span>🔍</span>
@@ -132,6 +134,15 @@
         </div>
         <button class="btn btn-ghost" id="filtersBtn" type="button" aria-expanded="false" aria-controls="filters">🎛️ Filters <span class="badge" id="fCount" hidden></span></button>
         <button class="btn btn-dice" id="surprise">🎰 Surprise me</button>
+        <div class="seg bar-seg" role="group" aria-label="Search bar while scrolling">
+          <button type="button" data-bar="auto" title="Search bar shows when you scroll up and hides when you scroll down">↕️ Auto</button>
+          <button type="button" data-bar="pin" title="Search bar always stays visible">📌 Pinned</button>
+          <button type="button" data-bar="hide" title="Search bar stays hidden while scrolling (press / to search)">🙈 Hidden</button>
+        </div>
+      </div>
+      <div class="dock-head" id="dockHead" aria-hidden="true">
+        <table class="skills-table"><colgroup id="dockCols"></colgroup><thead><tr id="dockThead"></tr></thead></table>
+      </div>
       </div>
 
       <div class="madefor">
