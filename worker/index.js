@@ -4,7 +4,7 @@
 // /api/* is the usage-vote API (worker/usage.js) on the USAGE_DB D1 database, plus /api/search (Skill Scout's ranking
 // over data/search.json, for agents without Node); changing it needs a redeploy.
 import { aggregate, challenge, HttpError, register, report } from "./usage.js";
-import { buildCorpus, detail, detailText, search, toJson, toText } from "../skills/skill-scout/scripts/scout.mjs";
+import { buildCorpus, corpusFromPack, detail, detailText, search, toJson, toText } from "../skills/skill-scout/scripts/scout.mjs";
 
 const TYPES = {
   html: "text/html; charset=utf-8",
@@ -15,9 +15,30 @@ const TYPES = {
   md: "text/markdown; charset=utf-8",
   svg: "image/svg+xml",
   png: "image/png",
+  jpg: "image/jpeg",
+  mp4: "video/mp4",
   ico: "image/x-icon",
   txt: "text/plain; charset=utf-8",
 };
+// Large media: buffered so it can be cached whole with a length and served in byte ranges.
+const MEDIA = new Set(["mp4"]);
+
+// A single "bytes=a-b", "bytes=a-" or "bytes=-n" range over a buffer (what video players send).
+export function rangeResponse(buf, range, headers) {
+  const size = buf.byteLength;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  let start, end;
+  if (m && m[1] !== "") (start = Number(m[1])), (end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1));
+  else if (m && m[2] !== "") (start = Math.max(0, size - Number(m[2]))), (end = size - 1);
+  if (start === undefined || start > end || start >= size) {
+    return new Response(null, { status: 416, headers: { ...headers, "content-length": "0", "content-range": `bytes */${size}` } });
+  }
+  return new Response(buf.slice(start, end + 1), {
+    status: 206,
+    headers: { ...headers, "content-length": String(end - start + 1), "content-range": `bytes ${start}-${end}/${size}` },
+  });
+}
+
 // Only these paths are ever proxied: no path traversal, no serving workflow files or scripts.
 const ALLOW = /^\/(index\.html|AGENTS\.md|assets\/[\w.-]+|data\/(skills|manual|security|search|skill-index)\.json|skills\/[\w-]+\/(SKILL\.md|(scripts|references|assets)\/[\w-]+\.[\w]+))$/;
 
@@ -36,7 +57,10 @@ export default {
 
     const cache = caches.default;
     const key = new Request(url.origin + path);
-    const hit = await cache.match(key);
+    // Video players (Safari above all) ask for byte ranges. The edge cache answers a Range lookup with a 206 itself
+    // when the stored response has a Content-Length, so media is stored whole with its length.
+    const range = request.headers.get("range");
+    const hit = await cache.match(range ? new Request(key, { headers: { range } }) : key);
     if (hit) return hit;
 
     const ttl = path.startsWith("/data/") ? 300 : 120;
@@ -45,15 +69,21 @@ export default {
         cf: { cacheTtl: 60, cacheEverything: true },
       });
       if (!upstream.ok) continue;
-      const res = new Response(upstream.body, {
-        headers: {
-          "content-type": TYPES[path.split(".").pop()] || "application/octet-stream",
-          "cache-control": `public, max-age=${ttl}`,
-          "access-control-allow-origin": "*",
-          "x-content-type-options": "nosniff",
-          "x-source-ref": ref,
-        },
-      });
+      const ext = path.split(".").pop();
+      const headers = {
+        "content-type": TYPES[ext] || "application/octet-stream",
+        "cache-control": `public, max-age=${MEDIA.has(ext) ? 86400 : ttl}`,
+        "access-control-allow-origin": "*",
+        "x-content-type-options": "nosniff",
+        "x-source-ref": ref,
+      };
+      if (MEDIA.has(ext)) {
+        const buf = await upstream.arrayBuffer();
+        Object.assign(headers, { "accept-ranges": "bytes", "content-length": String(buf.byteLength) });
+        ctx.waitUntil(cache.put(key, new Response(buf, { headers })));
+        return range ? rangeResponse(buf, range, headers) : new Response(request.method === "HEAD" ? null : buf, { headers });
+      }
+      const res = new Response(upstream.body, { headers });
       ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
@@ -124,19 +154,25 @@ let corpusCache = { at: 0, corpus: null };
 async function searchCorpus(env, origin) {
   if (corpusCache.corpus && Date.now() - corpusCache.at < 3600e3) return corpusCache.corpus;
   const ref = (env.SOURCE_REFS || "main").split(",")[0].trim();
-  const res = await fetch(`https://raw.githubusercontent.com/${env.SOURCE_REPO}/refs/heads/${ref}/data/search.json`, { cf: { cacheTtl: 300, cacheEverything: true } });
+  const raw = (f) => fetch(`https://raw.githubusercontent.com/${env.SOURCE_REPO}/refs/heads/${ref}/data/${f}`, { cf: { cacheTtl: 300, cacheEverything: true } });
+  const [res, packRes] = await Promise.all([raw("search.json"), raw("search-index.bin").catch(() => null)]);
   if (!res.ok) {
     if (corpusCache.corpus) return corpusCache.corpus;
     throw new HttpError(503, "search index unavailable");
   }
-  const { rows } = await res.json();
+  const { rows, generated_at: stamp } = await res.json();
   // Usage votes, from the cached /api/usage.json answer when there is one (never recomputed here).
   let votes = {};
   try {
     const hit = await caches.default.match(new Request(origin + "/api/usage.json"));
     if (hit) votes = Object.fromEntries(Object.entries((await hit.json()).skills || {}).map(([k, v]) => [k.toLowerCase(), { votes: v.votes }]));
   } catch {}
-  corpusCache = { at: Date.now(), corpus: buildCorpus(rows, votes) };
+  // The prebuilt index costs a few ms to load; building it here costs about a second of CPU (error 1102 on a cold
+  // isolate), so that's only the fallback, for a pack that's missing or from another commit than search.json.
+  let corpus = null;
+  if (packRes?.ok) corpus = corpusFromPack(rows, await packRes.arrayBuffer(), stamp, votes);
+  else await packRes?.body?.cancel();
+  corpusCache = { at: Date.now(), corpus: corpus || buildCorpus(rows, votes) };
   return corpusCache.corpus;
 }
 

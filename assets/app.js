@@ -232,11 +232,13 @@ function podium() {
   const top = byRating.slice(0, 3);
   const order = [1, 0, 2];
   const medals = ["🥇", "🥈", "🥉"];
+  // A click opens the detail view; Ctrl/Cmd/middle-click still opens the repo (detailClick).
+  $("#podiumEl").onclick = detailClick;
   $("#podiumEl").innerHTML = order
     .filter((i) => top[i])
     .map((i) => {
       const s = top[i];
-      return `<a class="place p${i + 1}" href="${esc(s.url)}" target="_blank" rel="noopener">
+      return `<a class="place p${i + 1}" href="${esc(s.url)}" target="_blank" rel="noopener" data-detail="${esc(s.id)}">
         <span class="medal">${medals[i]}</span>
         ${avatar(s, 128)}
         <h3>${esc(s.id)}</h3>
@@ -607,6 +609,26 @@ const dock = (() => {
   };
 })();
 
+/* ---------------- video tour: portrait cut on phones ---------------- */
+(() => {
+  const v = document.getElementById("tourVideo");
+  if (!v) return;
+  const land = { src: v.getAttribute("src"), poster: v.getAttribute("poster") };
+  const port = { src: v.dataset.portrait, poster: v.dataset.portraitPoster };
+  const phone = matchMedia("(max-width: 640px) and (orientation: portrait)");
+  const pick = () => {
+    const want = phone.matches ? port : land;
+    if (v.getAttribute("src") === want.src) return;
+    if (!v.paused || v.currentTime > 0) return; // never swap a video someone is watching
+    v.poster = want.poster;
+    v.src = want.src;
+    v.classList.toggle("portrait", want === port);
+    v.load();
+  };
+  pick();
+  phone.addEventListener("change", pick);
+})();
+
 /* ---------------- info popovers ---------------- */
 document.addEventListener("click", (e) => {
   const b = e.target.closest(".info[data-info]");
@@ -688,6 +710,7 @@ function fileLink(s, commit, file) {
 }
 let searchRows = null;
 const skillCache = new Map();
+const RAW_SEARCH = "https://raw.githubusercontent.com/neteinstein/Skills-Market/main/data/search.json";
 const skName = (k) => k.name || k.path.split("/").pop() || "(root)";
 async function repoSkills(s) {
   if (skillCache.has(s.id)) return skillCache.get(s.id);
@@ -700,7 +723,9 @@ async function repoSkills(s) {
   } catch {}
   if (!out) {
     // No API (local dev, or before the Worker is deployed): the same data from the static index, loaded once.
-    searchRows ||= fetch("data/search.json").then((r) => (r.ok ? r.json() : { rows: [] })).then((j) => new Map(j.rows.map((x) => [x.id.toLowerCase(), x]))).catch(() => new Map());
+    // If this host doesn't serve it (a Worker older than the index), read it from the repo, as the Worker does.
+    const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+    searchRows ||= get("data/search.json").catch(() => get(RAW_SEARCH)).catch(() => ({ rows: [] })).then((j) => new Map(j.rows.map((x) => [x.id.toLowerCase(), x]))).catch(() => new Map());
     const row = (await searchRows).get(s.id.toLowerCase());
     out = { total: row?.skn || row?.sk?.length || 0, commit: row?.skc || row?.cm || null, dropped: row?.skd || 0,
       skills: (row?.sk || []).map((k) => ({ path: (row.skp || "") + k[0], name: k[1] || null, description: k[2] || null, tokens: k[3] || null, files: k[4], scripts: !!k[5], file: k[6] })) };

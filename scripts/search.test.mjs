@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseSkillDoc, describeSkills } from "./skill-index.mjs";
 import { commonPrefix, compactSkills } from "./build-search.mjs";
-import { VOTE_STARS, buildCorpus, search, detail, toText, toJson, warningFor, parseQuery } from "../skills/skill-scout/scripts/scout.mjs";
+import { VOTE_STARS, buildCorpus, packCorpus, corpusFromPack, search, detail, toText, toJson, warningFor, parseQuery } from "../skills/skill-scout/scripts/scout.mjs";
 
 test("parseSkillDoc reads plain, quoted and folded frontmatter", () => {
   assert.deepEqual(parseSkillDoc("---\nname: pdf\ndescription: Make PDF reports.\n---\n# x"), { name: "pdf", description: "Make PDF reports." });
@@ -82,6 +82,22 @@ test("each usage vote counts as a quarter star in the rating", () => {
   assert.ok(Math.abs(tie["a/pdf"] - tie["b/pdf"]) < 1e-9);
   const more = score({ "b/pdf": { votes: 200 } });
   assert.ok(more["b/pdf"] > more["a/pdf"]);
+});
+
+test("a packed index ranks exactly like a freshly built one, and is refused for other rows", () => {
+  const fresh = () => structuredClone(rows());
+  const built = buildCorpus(fresh());
+  const pack = packCorpus(built, "stamp-1");
+  const loaded = corpusFromPack(fresh(), pack, "stamp-1");
+  assert.ok(loaded);
+  for (const q of ["pptx slides", "pdf reports", "slides; deck", "nothing-matches-this"]) {
+    const f = (c) => JSON.stringify(search(c, q, { limit: 10, includeSuspicious: true }).top.map((t) => [t.row.id, t.skill, t.score, t.more]));
+    assert.equal(f(loaded), f(built), q);
+  }
+  assert.equal(corpusFromPack(fresh(), pack, "stamp-2"), null, "different stamp");
+  assert.equal(corpusFromPack(fresh().slice(1), pack, "stamp-1"), null, "different rows");
+  assert.equal(corpusFromPack(fresh(), pack.subarray(0, pack.length - 1), "stamp-1"), null, "truncated");
+  assert.equal(corpusFromPack(fresh(), new Uint8Array([1, 2, 3]), "stamp-1"), null, "not a pack");
 });
 
 test("several phrasings merge, and warnings say what to tell the user", () => {

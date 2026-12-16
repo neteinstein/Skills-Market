@@ -244,7 +244,14 @@ async function main() {
     }
   }
 
-  const ranked = [...found.values()].sort((a, b) => b.stars - a.stars).slice(0, MAX_REPOS);
+  // Keep the MAX_REPOS most-starred GitHub repos, plus every manually submitted repo whatever its stars:
+  // a submission (AGENTS.md → "Submit a skill repo") is a request to be listed, not a ranking.
+  let pinned = new Set();
+  try {
+    pinned = new Set((JSON.parse(await readFile("data/manual.json", "utf8")).repos || []).map((id) => id.toLowerCase()));
+  } catch {}
+  const byStars = [...found.values()].sort((a, b) => b.stars - a.stars);
+  const ranked = [...byStars.slice(0, MAX_REPOS), ...byStars.slice(MAX_REPOS).filter((s) => pinned.has(s.id.toLowerCase()))];
   const skills = [...ranked, ...others].sort((a, b) => b.stars - a.stars || (b.downloads || 0) - (a.downloads || 0));
   // One repo per line: compact, but still diff-friendly.
   const body = skills.map((s) => "  " + JSON.stringify(s)).join(",\n");

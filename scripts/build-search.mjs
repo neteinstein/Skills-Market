@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Builds data/search.json: one compact file with what a skill search needs, so Skill Scout and /api/search download
 // one file instead of skills.json + security.json (~4 MB) and can rank individual skills, not just repos.
+// Also writes data/search-index.bin, the search index prebuilt from it, so a cold Worker doesn't build it (error 1102).
 //   node scripts/build-search.mjs
 // Inputs: data/skills.json (catalog), data/security.json (scan results), data/skill-index.json (SKILL.md per skill).
 // scan.mjs and the Discover workflow run this automatically.
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { buildCorpus, packCorpus } from "../skills/skill-scout/scripts/scout.mjs";
 
 const read = async (p, d) => JSON.parse(await readFile(p, "utf8").catch(() => JSON.stringify(d)));
 const clip = (s, n) => {
@@ -48,7 +50,7 @@ export function commonPrefix(paths) {
   return p;
 }
 
-export async function buildSearch({ out = "data/search.json" } = {}) {
+export async function buildSearch({ out = "data/search.json", pack = out.replace(/\.json$/, "-index.bin") } = {}) {
   const { skills } = await read("data/skills.json", { skills: [] });
   const security = (await read("data/security.json", { repos: {} })).repos || {};
   const index = (await read("data/skill-index.json", { repos: {} })).repos || {};
@@ -98,7 +100,11 @@ export async function buildSearch({ out = "data/search.json" } = {}) {
     return row;
   });
   const body = rows.map((r) => "  " + JSON.stringify(r)).join(",\n");
-  await writeFile(out, `{"generated_at":${JSON.stringify(new Date().toISOString())},"v":1,"repos":${rows.length},"skills":${skillCount},"rows":[\n${body}\n]}\n`);
+  const stamp = new Date().toISOString();
+  const text = `{"generated_at":${JSON.stringify(stamp)},"v":1,"repos":${rows.length},"skills":${skillCount},"rows":[\n${body}\n]}\n`;
+  await writeFile(out, text);
+  // The search index prebuilt for /api/search (see packCorpus), from exactly what was written, tied to it by the stamp.
+  await writeFile(pack, packCorpus(buildCorpus(JSON.parse(text).rows), stamp));
   return { repos: rows.length, skills: skillCount };
 }
 

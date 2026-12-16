@@ -606,3 +606,27 @@ select option { background: #1a1033; }
   .nav-donate span { display: none; }
   .nav-donate { padding: 7px 11px; }
 }
+
+/* ---------- video tour ---------- */
+.tour-frame {
+  max-width: 960px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+  background: #07040f; box-shadow: 12px 12px 0 rgba(61,245,255,.25);
+}
+.tour-frame video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #07040f; }
+@media (max-width: 640px) {
+  /* phones: the video runs edge to edge and centred, without the offset shadow */
+  .tour-frame { margin: 0 -20px; border-radius: 0; border-inline: 0; box-shadow: none; }
+}
+
+/* nav: keep every link on one line at laptop widths; land section titles below the sticky nav */
+.nav nav { gap: 2px; }
+.nav nav a { padding: 8px 11px; }
+html { scroll-padding-top: 130px; }
+@media (max-width: 1260px) and (min-width: 961px) {
+  .nav { gap: 8px; padding-left: 14px; }
+  .nav nav a { padding: 7px 8px; font-size: .86rem; }
+  .logo { font-size: 1.05rem; }
+  .nav nav a.nav-agents { display: none; }
+}
+/* portrait cut on phones: tall, but never taller than most of the screen */
+.tour-frame video.portrait { aspect-ratio: 9 / 16; width: auto; max-width: 100%; max-height: 82vh; margin: 0 auto; }

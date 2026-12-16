@@ -78,22 +78,108 @@ function makeIndex(n, fieldsOf, weights) {
   return { post, lens, N: n, avg: total / Math.max(1, n) };
 }
 
-// rows: data/search.json's rows; votes: { "owner/repo": { votes } }.
-export function buildCorpus(rows, votes = {}) {
-  // search.json stores a repo's common skill-folder prefix once (skp); restore full paths.
+// search.json stores a repo's common skill-folder prefix once (skp): restore full paths, and number every skill.
+function prepRows(rows) {
   for (const r of rows) if (r.skp && r.sk) { for (const k of r.sk) k[0] = r.skp + k[0]; delete r.skp; }
-  const repoIx = makeIndex(rows.length, (i) => ({ rn: tokenize(rows[i].n), rt: (rows[i].t || []).flatMap(tokenize), rd: tokenize(rows[i].d) }), W_REPO);
   let n = 0;
   for (const r of rows) n += r.sk?.length || 0;
   const sRow = new Int32Array(n), sIdx = new Int32Array(n);
   for (let ri = 0, j = 0; ri < rows.length; ri++) for (let k = 0; k < (rows[ri].sk?.length || 0); k++, j++) (sRow[j] = ri), (sIdx[j] = k);
-  const skillIx = makeIndex(n, (j) => {
+  return { sRow, sIdx };
+}
+const finishCorpus = (rows, repoIx, skillIx, sRow, sIdx, votes) => ({
+  rows, repoIx, skillIx, sRow, sIdx, votes,
+  rowOf: new Map(rows.map((r, i) => [r, i])),
+  byId: new Map(rows.map((r) => [r.id.toLowerCase(), r])),
+});
+
+// rows: data/search.json's rows; votes: { "owner/repo": { votes } }.
+export function buildCorpus(rows, votes = {}) {
+  const { sRow, sIdx } = prepRows(rows);
+  const repoIx = makeIndex(rows.length, (i) => ({ rn: tokenize(rows[i].n), rt: (rows[i].t || []).flatMap(tokenize), rd: tokenize(rows[i].d) }), W_REPO);
+  const skillIx = makeIndex(sRow.length, (j) => {
     const k = rows[sRow[j]].sk[sIdx[j]];
     return { sn: tokenize(skName(k) + " " + k[0].split("/").pop()), sd: tokenize(k[2]) };
   }, W_SKILL);
-  const rowOf = new Map(rows.map((r, i) => [r, i]));
-  const byId = new Map(rows.map((r) => [r.id.toLowerCase(), r]));
-  return { rows, repoIx, skillIx, sRow, sIdx, rowOf, byId, votes };
+  return finishCorpus(rows, repoIx, skillIx, sRow, sIdx, votes);
+}
+
+/* ---------------- prebuilt index (data/search-index.bin) ---------------- */
+// Building the index costs about a second of CPU, too much for a cold Worker (error 1102). scripts/build-search.mjs
+// packs it next to search.json, and corpusFromPack only finds where each term's postings start: a term is decoded the
+// first time a query uses it. Layout: "SMIX", u32 header length, JSON header { v, stamp, rows, skills, ix: [{ N, avg,
+// terms }] }, then per index: N doc lengths, and per term the byte length of its postings, then its doc count, the doc
+// ids as deltas and the term frequencies. Every number is an unsigned varint; lengths and frequencies are sums of field
+// weights (multiples of ½), stored doubled.
+const PACK_V = 1;
+const putVarint = (out, x) => { while (x > 127) out.push((x & 127) | 128), (x = Math.floor(x / 128)); out.push(x); };
+export function packCorpus(corpus, stamp) {
+  const out = [];
+  const put = (x) => putVarint(out, x);
+  const half = (x) => { const h = Math.round(x * 2); if (Math.abs(h - x * 2) > 1e-6) throw new Error(`not a multiple of ½: ${x}`); return h; };
+  const ix = [corpus.repoIx, corpus.skillIx].map((x) => {
+    const terms = [...x.post.keys()].sort();
+    for (let i = 0; i < x.N; i++) put(half(x.lens[i]));
+    for (const t of terms) {
+      const [ids, tf] = x.post.get(t);
+      const p = [];
+      putVarint(p, ids.length);
+      for (let j = 0, prev = 0; j < ids.length; prev = ids[j++]) putVarint(p, ids[j] - prev);
+      for (let j = 0; j < tf.length; j++) putVarint(p, half(tf[j]));
+      put(p.length);
+      for (const b of p) out.push(b);
+    }
+    return { N: x.N, avg: x.avg, terms };
+  });
+  const head = new TextEncoder().encode(JSON.stringify({ v: PACK_V, stamp, rows: corpus.rows.length, skills: corpus.sRow.length, ix }));
+  const buf = new Uint8Array(8 + head.length + out.length);
+  buf.set([83, 77, 73, 88]); // SMIX
+  new DataView(buf.buffer).setUint32(4, head.length, true);
+  buf.set(head, 8);
+  buf.set(out, 8 + head.length);
+  return buf;
+}
+
+// The corpus from search.json's rows plus a packed index, or null if the pack doesn't belong to these rows (a different
+// stamp, version or size): build it with buildCorpus then.
+export function corpusFromPack(rows, bytes, stamp, votes = {}) {
+  const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (buf.length < 8 || String.fromCharCode(...buf.subarray(0, 4)) !== "SMIX") return null;
+  const hl = new DataView(buf.buffer, buf.byteOffset).getUint32(4, true);
+  const head = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl)));
+  if (head.v !== PACK_V || head.stamp !== stamp || head.rows !== rows.length) return null;
+  const { sRow, sIdx } = prepRows(rows);
+  if (head.skills !== sRow.length) return null;
+  let pos = 8 + hl;
+  const get = () => {
+    let x = 0, mul = 1, b;
+    do { b = buf[pos++]; x += (b & 127) * mul; mul *= 128; } while (b & 128);
+    return x;
+  };
+  const decode = (at) => {
+    pos = at;
+    const n = get(), ids = new Int32Array(n), tf = new Float32Array(n);
+    for (let j = 0, prev = 0; j < n; j++) ids[j] = prev += get();
+    for (let j = 0; j < n; j++) tf[j] = get() / 2;
+    return [ids, tf];
+  };
+  const [repoIx, skillIx] = head.ix.map(({ N, avg, terms }) => {
+    const lens = new Float32Array(N);
+    for (let i = 0; i < N; i++) lens[i] = get() / 2;
+    const at = new Map();
+    for (const t of terms) {
+      const len = get();
+      at.set(t, pos);
+      pos += len;
+    }
+    const done = new Map();
+    // Only get() is used on a posting list map (bm25).
+    const post = { get: (t) => done.get(t) ?? (at.has(t) ? (done.set(t, decode(at.get(t))), done.get(t)) : undefined), get size() { return at.size; } };
+    return { post, lens, N, avg };
+  });
+  const end = pos;
+  if (end !== buf.length) return null;
+  return finishCorpus(rows, repoIx, skillIx, sRow, sIdx, votes);
 }
 
 function bm25(ix, pq, keep = null) {
