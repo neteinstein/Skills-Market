@@ -137,3 +137,10 @@ test("detail lists a repo's skills, ranks them by query, and pins one skill's fi
   assert.match(one.file_url, /\/c{40}\/<path>$/);
   assert.match((await detail(c, "nope/nope")).error, /not in the catalog/);
 });
+
+test("conversational filler isn't counted as query words", () => {
+  assert.deepEqual(parseQuery("is there a skill that could help me fill pdf forms").words, ["fill", "pdf", "forms"]);
+  assert.deepEqual(parseQuery("please find me something for writing terraform").words, ["writing", "terraform"]);
+  const res = search(buildCorpus(rows()), "is there anything that could make pptx slides", { limit: 3 });
+  assert.equal(res.top[0].coverage, 1, "filler doesn't lower coverage");
+});
